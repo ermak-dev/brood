@@ -10,6 +10,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { GlmQuotaCards } from './components/GlmQuotaCards';
+import { useGlmQuota } from './hooks/useGlmQuota';
 import { authFilesApi } from '@/services/api';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -65,6 +67,7 @@ const displayNameFor = (name: string) => name;
 export function QuotaPage() {
   const { t } = useTranslation();
   const connectionStatus = useAuthStore((state) => state.connectionStatus);
+  const isAdmin = useAuthStore((state) => state.isSuperuser);
   const resolvedTheme: ResolvedTheme = useThemeStore((state) => state.resolvedTheme);
 
   const [files, setFiles] = useState<AuthFileItem[]>([]);
@@ -114,7 +117,15 @@ export function QuotaPage() {
     }
   }, [connectionStatus, sessionGeneration, t]);
 
-  useHeaderRefresh(loadFiles);
+  const {
+    result: glm,
+    loading: glmLoading,
+    refresh: refreshGlm,
+  } = useGlmQuota(isAdmin && !disableControls, sessionGeneration);
+  const refreshLists = useCallback(async () => {
+    await Promise.all([loadFiles(), refreshGlm()]);
+  }, [loadFiles, refreshGlm]);
+  useHeaderRefresh(refreshLists);
 
   useEffect(() => {
     void loadFiles();
@@ -260,8 +271,8 @@ export function QuotaPage() {
   const handleRefreshAll = useCallback(() => {
     if (disableControls) return;
     pendingRefreshRef.current = sessionGeneration;
-    void loadFiles();
-  }, [disableControls, loadFiles, sessionGeneration]);
+    void refreshLists();
+  }, [disableControls, refreshLists, sessionGeneration]);
 
   useEffect(() => {
     const wasLoading = prevLoadingRef.current;
@@ -326,14 +337,29 @@ export function QuotaPage() {
   return (
     <div className={styles.page} ref={revealRef}>
       <QuotaHeader
-        totalCount={entries.length}
-        loadedCount={loadedCount}
-        attentionCount={attentionCount}
-        refreshing={loading || batchLoading}
+        totalCount={entries.length + (glm?.accounts.length ?? 0)}
+        loadedCount={loadedCount + (glm?.accounts.filter((account) => !account.error).length ?? 0)}
+        attentionCount={
+          attentionCount + (glm?.accounts.filter((account) => account.error).length ?? 0)
+        }
+        refreshing={loading || batchLoading || glmLoading}
         disableControls={disableControls}
         onRefreshAll={handleRefreshAll}
       />
 
+      {glm && (glm.error || glm.accounts.length > 0) && (
+        <section className={styles.workbench} aria-label="GLM">
+          <h2>GLM</h2>
+          {glm.error && (
+            <div className={styles.errorBanner} role="alert">
+              {glm.error}
+            </div>
+          )}
+          <div className={styles.grid}>
+            <GlmQuotaCards accounts={glm.accounts} />
+          </div>
+        </section>
+      )}
       <section className={styles.workbench}>
         {/* 提供商导航与搜索工具栏分层，避免不同控件争夺视觉焦点。 */}
         <div className={styles.tabsRow} data-reveal>
@@ -396,7 +422,7 @@ export function QuotaPage() {
               <Skeleton key={index} height={168} rounded={14} />
             ))}
           </div>
-        ) : isEmpty ? (
+        ) : isEmpty && tab === 'all' && !search.trim() && glm?.accounts.length ? null : isEmpty ? (
           <EmptyState
             title={
               search.trim()

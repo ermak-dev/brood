@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"path"
 	"strings"
+
+	"brood.dev/go/brood/glmquota"
 )
 
 // publicLLMPath mirrors the old edge's explicit native-client routes, not a
@@ -28,6 +30,7 @@ func publicLLMPath(p string) bool {
 }
 
 func (s *Server) mountLLM(cfg Config) {
+	s.mountGLMQuota(cfg.CLIProxyConfig, glmquota.Fetch)
 	public := llmProxy(cfg, false)
 	management := llmProxy(cfg, true)
 	for _, prefix := range []string{"/v1/", "/v1beta/", "/openai/v1/", "/backend-api/codex/"} {
