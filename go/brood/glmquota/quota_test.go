@@ -17,12 +17,15 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// FEATURE: Ответ квоты в формате плагина.
+// SPEC: Уровень берётся из ответа Z.ai; неизвестная подписка не выдумывается.
 func TestFetch(t *testing.T) {
 	const captured = `{"code":200,"msg":"Operation successful","data":{"limits":[{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":28000,"currentValue":0,"remaining":28000,"percentage":0},{"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":140000,"currentValue":140092,"remaining":0,"percentage":100,"nextResetTime":1792750961999}],"level":"max"},"success":true}`
 	for _, tc := range []struct{ name, body, want string }{
 		{"captured windows", captured, `[{"window":"5h","remainingFraction":1},{"window":"weekly","remainingFraction":0,"resetTime":"2026-10-23T10:22:41Z"}]`},
 		{"allowance is usage not window size", `{"data":{"limits":[{"unit":3,"number":5,"usage":2000,"remaining":500}]}}`, `[{"window":"5h","remainingFraction":0.25}]`},
 		{"unknown unit and clamping", `{"data":{"limits":[{"type":"CREDIT_LIMIT","unit":99,"number":10,"usage":10,"remaining":11},{"unit":6,"number":2,"usage":10,"remaining":-1}]}}`, `[{"window":"CREDIT_LIMIT (unit 99 ×10)","remainingFraction":1},{"window":"2 weeks","remainingFraction":0}]`},
+		{"distinct plan and level", `{"data":{"level":"pro","plan":"annual"}}`, `[]`},
 		{"no usable limits", `{"data":{"limits":[{"usage":0,"remaining":0},{"usage":10}]}}`, `[]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,8 +42,15 @@ func TestFetch(t *testing.T) {
 				t.Fatal(err)
 			}
 			b, err := json.Marshal(got)
-			if err != nil || string(b) != tc.want {
-				t.Fatalf("got %s (%v), want %s", b, err, tc.want)
+			subscription := ""
+			if tc.name == "distinct plan and level" {
+				subscription = `"subscription":{"tierName":"pro","plan":"annual"},`
+			} else if tc.body == captured {
+				subscription = `"subscription":{"tierName":"max","plan":"max"},`
+			}
+			want := `{` + subscription + `"groups":[{"displayName":"GLM Coding Plan","buckets":` + tc.want + `}]}`
+			if err != nil || string(b) != want {
+				t.Fatalf("got %s (%v), want %s", b, err, want)
 			}
 		})
 	}

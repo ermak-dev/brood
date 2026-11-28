@@ -8,6 +8,7 @@ import type {
   PluginQuotaState,
 } from '@/types';
 import { apiClient } from '@/services/api/client';
+import { glmQuotaId, readGlmQuota } from '@/services/brood/glmQuota';
 import { pluginsApi } from '@/services/api/plugins';
 import { normalizeAuthIndex } from '@/utils/authIndex';
 import { buildAntigravityQuotaGroups, isDisabledAuthFile, isPluginQuotaFile } from '@/utils/quota';
@@ -111,10 +112,9 @@ export const resetPluginQuotaRouteCache = () => {
   pluginListCache = null;
 };
 
-export const fetchPluginQuota = async (
-  file: AuthFileItem,
-  t: TFunction
-): Promise<PluginQuotaData> => {
+const readPluginQuota = async (file: AuthFileItem, t: TFunction): Promise<PluginQuotaPayload> => {
+  const glmId = glmQuotaId(file);
+  if (glmId !== undefined) return readGlmQuota<PluginQuotaPayload>(glmId);
   const authIndex = normalizeAuthIndex(file.authIndex ?? file['auth_index']);
   if (!authIndex) throw new Error(t('plugin_quota.missing_auth_index'));
 
@@ -129,10 +129,16 @@ export const fetchPluginQuota = async (
   }
   if (!pluginId) throw new Error(t('plugin_quota.plugin_not_found', { provider }));
 
-  const payload = await apiClient.post<PluginQuotaPayload>(
-    `/plugins/${encodeURIComponent(pluginId)}/quota`,
-    { auth_index: authIndex }
-  );
+  return apiClient.post<PluginQuotaPayload>(`/plugins/${encodeURIComponent(pluginId)}/quota`, {
+    auth_index: authIndex,
+  });
+};
+
+export const fetchPluginQuota = async (
+  file: AuthFileItem,
+  t: TFunction
+): Promise<PluginQuotaData> => {
+  const payload = await readPluginQuota(file, t);
   return {
     groups: buildAntigravityQuotaGroups(payload),
     subscription: normalizeSubscription(payload.subscription),

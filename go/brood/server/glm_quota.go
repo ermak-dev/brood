@@ -2,13 +2,14 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -17,10 +18,9 @@ import (
 )
 
 type glmAccount struct {
-	Provider string            `json:"provider"`
-	KeyIndex int               `json:"keyIndex"`
-	Buckets  []glmquota.Bucket `json:"buckets"`
-	Error    string            `json:"error,omitempty"`
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	KeyIndex int    `json:"keyIndex"`
 	key      string
 }
 
@@ -62,9 +62,11 @@ func glmAccounts(path string) ([]glmAccount, error) {
 		return nil, invalid
 	}
 	out := make([]glmAccount, 0)
+	type identity struct{ name, host string }
+	occurrences := map[identity]int{}
 	for _, g := range cfg.APIKeys.Groups {
 		u, err := url.Parse(strings.TrimSpace(g.BaseURL))
-		if g.Disabled || err != nil || u.Scheme != "https" || u.User != nil {
+		if err != nil || u.Scheme != "https" || u.User != nil {
 			continue
 		}
 		host := strings.ToLower(u.Hostname())
@@ -75,64 +77,67 @@ func glmAccounts(path string) ([]glmAccount, error) {
 		if name == "" {
 			name = host
 		}
+		// Номер различает одноимённые группы без привязки к секретам или порядку остальных групп.
+		group := identity{name, host}
+		ordinal := occurrences[group]
+		occurrences[group]++
+		if g.Disabled {
+			continue
+		}
 		for i, k := range g.Keys {
 			key := strings.TrimSpace(k.Key)
 			if key == "" || k.Weight != nil && *k.Weight <= 0 {
 				continue
 			}
-			out = append(out, glmAccount{Provider: name, KeyIndex: i, key: key, Buckets: []glmquota.Bucket{}})
+			id := sha256.Sum256([]byte(fmt.Sprintf("%q/%s/%d/%d", name, host, ordinal, i)))
+			out = append(out, glmAccount{ID: fmt.Sprintf("%x", id), Provider: name, KeyIndex: i, key: key})
 		}
 	}
 	return out, nil
 }
 
-func (s *Server) mountGLMQuota(path string, fetch func(context.Context, string) ([]glmquota.Bucket, error)) {
-	// Один опрос на сервер: параллельные обновления панели не умножают поток запросов к поставщику.
-	busy := make(chan struct{}, 1)
-	s.mux.Handle("GET /api/admin/glm-quota", s.adminLLM(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		select {
-		case busy <- struct{}{}:
-			defer func() { <-busy }()
-		default:
-			writeDetail(w, 429, "Quota refresh already in progress; retry later.")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		defer cancel()
-		accounts, err := glmAccounts(path)
-		if err != nil {
-			writeDetail(w, 503, err.Error())
-			return
-		}
-		jobs := make(chan int)
-		var wg sync.WaitGroup
-		for range min(4, len(accounts)) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for i := range jobs {
-					a := &accounts[i]
-					if ctx.Err() == nil {
-						b, err := fetch(ctx, a.key)
-						if err == nil {
-							if b != nil {
-								a.Buckets = b
-							}
-							continue
-						}
-					}
-					a.Error = "Quota unavailable; retry later."
-				}
-			}()
-		}
-		for i := range accounts {
-			jobs <- i
-		}
-		close(jobs)
-		wg.Wait()
+func (s *Server) mountGLMQuota(path string, fetch func(context.Context, string) (*glmquota.Quota, error)) {
+	slots := make(chan struct{}, 4)
+	handle := func(pattern string, serve func(http.ResponseWriter, *http.Request, []glmAccount)) {
+		s.mux.Handle(pattern, s.adminLLM(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			accounts, err := glmAccounts(path)
+			if err != nil {
+				writeDetail(w, 503, err.Error())
+				return
+			}
+			serve(w, r, accounts)
+		})))
+	}
+	handle("GET /api/admin/glm-quota", func(w http.ResponseWriter, _ *http.Request, accounts []glmAccount) {
 		writeJSON(w, 200, struct {
 			Accounts []glmAccount `json:"accounts"`
 		}{accounts})
-	})))
+	})
+	handle("GET /api/admin/glm-quota/{id}", func(w http.ResponseWriter, r *http.Request, accounts []glmAccount) {
+		for _, a := range accounts {
+			if a.ID != r.PathValue("id") {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			defer cancel()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+			}
+			if ctx.Err() != nil {
+				writeDetail(w, 504, "Quota refresh timed out; retry later.")
+				return
+			}
+			quota, err := fetch(ctx, a.key)
+			if err != nil {
+				writeDetail(w, 502, "Quota unavailable; retry later.")
+				return
+			}
+			writeJSON(w, 200, quota)
+			return
+		}
+		writeDetail(w, 404, "Quota account not found; refresh the account list.")
+	})
 }
