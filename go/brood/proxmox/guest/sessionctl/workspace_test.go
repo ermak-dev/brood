@@ -198,3 +198,31 @@ func TestWorkspaceKeepsAnyRecordedUserIdentity(t *testing.T) {
 		t.Fatalf("restart rewrote the identity: %q", got)
 	}
 }
+
+// FEATURE: доказательство сохранности рабочего каталога перед пересозданием.
+// SPEC: чужая локальная ветка, игнорируемый файл и обычный каталог с файлами запрещают сброс.
+func TestRolloutWorkspace(t *testing.T) {
+	ctx := context.Background()
+	e := workspaceFixture(t)
+	check := func(want string) {
+		t.Helper()
+		if got := e.rolloutWorkspace(ctx); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	check("unpushed")
+	fixtureGit(t, e.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	check("clean")
+	fixtureGit(t, e.root, "checkout", "-qb", "side")
+	fixtureGit(t, e.root, "commit", "--allow-empty", "-m", "side")
+	fixtureGit(t, e.root, "checkout", "main")
+	check("unpushed")
+	fixtureGit(t, e.root, "branch", "-D", "side")
+	writeFile(t, filepath.Join(e.root, ".git/info/exclude"), "scratch\n")
+	writeFile(t, filepath.Join(e.root, "scratch"), "work")
+	check("dirty")
+	e.root = t.TempDir()
+	check("clean")
+	writeFile(t, filepath.Join(e.root, "notes"), "work")
+	check("dirty")
+}

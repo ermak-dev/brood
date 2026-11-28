@@ -163,10 +163,47 @@ func (s *Store) FailBuildingProjectImages(ctx context.Context) error {
 	return err
 }
 
+const imageRolloutEligible = `json_extract(template,'$.URI') <> ?
+		AND EXISTS (SELECT 1 FROM project_images i JOIN swarms s ON s.project_id=i.project_id
+			WHERE i.id=? AND i.state='ready' AND i.pool_uid=agents.pool_uid
+			AND s.id=agents.swarm_id AND s.state='active')`
+
+// ImageRolloutCandidates lists agents not yet using the released image. It is
+// discovery, not permission to reset: ownership, work and generation must be
+// checked again at admission. A superseded or unsuccessful release selects none.
+func (s *Store) ImageRolloutCandidates(ctx context.Context, imageID string) ([]Agent, error) {
+	return s.queryAgents(ctx, `SELECT `+agentCols+` FROM agents
+		WHERE phase <> 'deleted' AND desired <> 'deleted' AND `+imageRolloutEligible+` ORDER BY uid`, ProjectImageURI(imageID), imageID)
+}
+
+// BeginImageRollout pins the new image in the reset intent. The old image
+// remains in use until ConfirmAgentReset replaces the incarnation.
+// The caller checks authority in the enclosing transaction.
+func (s *Store) BeginImageRollout(ctx context.Context, a Agent, imageID string) (Agent, error) {
+	var next Agent
+	err := s.WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		next, err = s.BeginAgentOperation(ctx, a.UID, a.Revision, NewID(), "reset")
+		if err != nil {
+			return err
+		}
+		res, err := s.conn(ctx).ExecContext(ctx, `UPDATE agents SET template=json_set(template,'$.RolloutURI',?) WHERE uid=? AND `+imageRolloutEligible, ProjectImageURI(imageID), a.UID, ProjectImageURI(imageID), imageID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err == nil && n != 1 {
+			return ErrRevisionConflict
+		}
+		return err
+	})
+	return next, err
+}
+
 // ProjectImageInUse reports whether a live worker was cloned from the image.
 func (s *Store) ProjectImageInUse(ctx context.Context, id string) (bool, error) {
 	var used bool
-	err := s.conn(ctx).QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agents WHERE phase<>'deleted' AND json_extract(template,'$.URI')=?)`, ProjectImageURI(id)).Scan(&used)
+	err := s.conn(ctx).QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agents WHERE phase<>'deleted' AND ? IN (json_extract(template,'$.URI'),json_extract(template,'$.RolloutURI')))`, ProjectImageURI(id)).Scan(&used)
 	return used, err
 }
 

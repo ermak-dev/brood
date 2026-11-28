@@ -404,7 +404,10 @@ func (s *Store) ListAgents(ctx context.Context, swarmID string) ([]Agent, error)
 		query += ` WHERE swarm_id=?`
 		args = append(args, swarmID)
 	}
-	query += ` ORDER BY uid`
+	return s.queryAgents(ctx, query+` ORDER BY uid`, args...)
+}
+
+func (s *Store) queryAgents(ctx context.Context, query string, args ...any) ([]Agent, error) {
 	rows, err := s.conn(ctx).QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -563,7 +566,7 @@ func (s *Store) beginAgentOperation(ctx context.Context, uid string, expected in
 		case "start":
 			a.Phase = "provisioning"
 		}
-		updated, err := s.conn(ctx).ExecContext(ctx, `UPDATE agents SET operation_id=?,operation=?,desired=?,upid='',error=?,revision=?,updated_at=?,incarnation=?,phase=?,stage=? WHERE uid=?`, a.OperationID, a.Operation, a.Desired, a.Error, a.Revision, a.UpdatedAt, a.Incarnation, a.Phase, a.Stage, uid)
+		updated, err := s.conn(ctx).ExecContext(ctx, `UPDATE agents SET template=json_remove(template,'$.RolloutURI'),operation_id=?,operation=?,desired=?,upid='',error=?,revision=?,updated_at=?,incarnation=?,phase=?,stage=? WHERE uid=?`, a.OperationID, a.Operation, a.Desired, a.Error, a.Revision, a.UpdatedAt, a.Incarnation, a.Phase, a.Stage, uid)
 		if err != nil {
 			return err
 		}
@@ -727,6 +730,10 @@ func (s *Store) ConfirmAgentReset(ctx context.Context, uid string, expected int6
 		if err != nil {
 			return err
 		}
+		// Старый образ освобождается только вместе со сменой инкарнации.
+		if _, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET template=json_remove(json_set(template,'$.URI',json_extract(template,'$.RolloutURI')),'$.RolloutURI') WHERE uid=? AND json_extract(template,'$.RolloutURI') IS NOT NULL`, uid); err != nil {
+			return err
+		}
 		// Игнорированный UPDATE не должен создавать исторический факт.
 		current, err := s.GetAgent(ctx, uid)
 		if err != nil {
@@ -735,7 +742,7 @@ func (s *Store) ConfirmAgentReset(ctx context.Context, uid string, expected int6
 		if current.Revision != next.Revision {
 			return ErrRevisionConflict
 		}
-		result = next
+		result = current
 		return nil
 	})
 	return result, err

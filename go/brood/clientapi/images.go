@@ -81,13 +81,31 @@ func publicDetail(body io.Reader) string {
 
 // ImageBuild starts a build and returns the image in its initial state.
 func (c *Client) ImageBuild(ctx context.Context, project, pool string, snapshot io.Reader, size int64) (Image, error) {
+	return c.ImageBuildWithOptions(ctx, project, ImageBuildOptions{Pool: pool}, snapshot, size)
+}
+
+// ImageBuildOptions selects the pool and whether existing agents keep their containers.
+type ImageBuildOptions struct {
+	Pool       string
+	KeepAgents bool
+}
+
+// ImageBuildWithOptions uploads the snapshot with the specified build options.
+func (c *Client) ImageBuildWithOptions(ctx context.Context, project string, options ImageBuildOptions, snapshot io.Reader, size int64) (Image, error) {
 	var image Image
 	path, err := imagesPath(project)
 	if err != nil {
 		return image, err
 	}
-	if pool != "" {
-		path += "?" + url.Values{"pool": {pool}}.Encode()
+	query := url.Values{}
+	if options.Pool != "" {
+		query.Set("pool", options.Pool)
+	}
+	if options.KeepAgents {
+		query.Set("keep_agents", "true")
+	}
+	if len(query) != 0 {
+		path += "?" + query.Encode()
 	}
 	if err := c.callReader(ctx, http.MethodPost, path, snapshot, size, "application/x-tar", &image, 5*time.Minute); err != nil {
 		return Image{}, err

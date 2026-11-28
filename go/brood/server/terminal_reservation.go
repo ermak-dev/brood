@@ -80,8 +80,10 @@ func (s *Server) beginAgentTerminal(r *http.Request, target proxy.Target) (proxy
 				release()
 				return nil, err
 			}
+			s.provider.openTerminals.Store(&target, true)
 			return release, nil
 		},
+		Finish: func(proxy.UpgradeOutcome) { s.provider.openTerminals.Delete(&target) },
 	}, nil
 }
 

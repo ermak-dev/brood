@@ -22,6 +22,7 @@ type workloadOperation struct {
 	actor        store.Agent
 	saved        store.Agent
 	userID       string
+	rolloutImage string
 	role         string
 	delegated    bool
 	parent       *store.Agent
@@ -118,6 +119,15 @@ func (o *workloadOperation) authorizeIntent(ctx context.Context) error {
 	if err := o.authorizeParent(ctx); err != nil {
 		return err
 	}
+	if o.rolloutImage != "" {
+		allowed, err := o.server.app.Can(ctx, userID, app.ActionViewProject, app.ProjectRes(o.swarm.ProjectID))
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return app.ErrNotAllowed
+		}
+	}
 	return o.server.authorizeSwarmManagerIntent(ctx, userID, o.swarm.ID)
 }
 
@@ -153,6 +163,9 @@ func (s *Server) authorizeSwarmOwnerIntent(ctx context.Context, userID, swarmID 
 }
 
 func (o *workloadOperation) beginLifecycle(ctx context.Context, a store.Agent) (store.Agent, error) {
+	if o.rolloutImage != "" {
+		return o.server.store.BeginImageRollout(ctx, a, o.rolloutImage)
+	}
 	userID := o.userID
 	if userID == "" {
 		if user, ok := auth.UserFromContext(ctx); ok {
@@ -249,6 +262,9 @@ func (o *workloadOperation) Apply() error {
 		if a.Revision != o.actor.Revision {
 			return store.ErrRevisionConflict
 		}
+		if o.rolloutImage != "" && (a.Stage != "done" || a.Phase != "running" || a.Desired != "running") {
+			return &imageRefusal{"the agent is not running with a settled operation; its workspace cannot be verified"}
+		}
 		if o.action == "start" && a.Stage == "done" && a.Phase == "running" && a.Desired == "running" {
 			o.saved = a
 			return nil
@@ -307,6 +323,16 @@ func (o *workloadOperation) Apply() error {
 		release, err := m.effects.acquire(o.context, a.UID)
 		if err != nil {
 			return err
+		}
+		if o.rolloutImage != "" {
+			if observed != "running" {
+				release()
+				return &imageRefusal{"the container is not running; its workspace cannot be verified"}
+			}
+			if err := m.checkRolloutWork(o.context, a); err != nil {
+				release()
+				return err
+			}
 		}
 		err = o.server.store.WithTx(o.context, func(ctx context.Context) error {
 			// Права, сессия и намерение — один snapshot: отзыв до транзакции
