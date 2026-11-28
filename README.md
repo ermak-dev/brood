@@ -156,4 +156,4 @@ bash .ci/go-test.sh   # панель: тесты, ESLint и сборка; Go: go
 
 ## Лицензия
 
-[MIT](LICENSE). Для [веб-панели](web/LICENSE) и [CLIProxyAPI](licenses/CLIProxyAPI.txt) также действуют их лицензионные уведомления.
+[MIT](LICENSE). Для [веб-панели](web/LICENSE), [CLIProxyAPI](licenses/CLIProxyAPI.txt) и [клиента квот GLM](licenses/cliproxy-glm-quota.txt) также действуют их лицензионные уведомления.
