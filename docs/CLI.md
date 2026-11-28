@@ -209,11 +209,15 @@ claude mcp add brood -- bro mcp
 | Команда | Что делает |
 | --- | --- |
 | `bro projects [--json]` | Список доступных проектов |
-| `bro build [--pool NAME] [--no-wait] [--no-secrets]` | Объявить проект из `./brood.yaml` и собрать образ из рабочей копии |
+| `bro build [--pool NAME] [--keep-agents] [--no-wait] [--no-secrets]` | Объявить проект из `./brood.yaml` и собрать образ из рабочей копии |
 | `bro build --plan` | Напечатать разобранное объявление в JSON, без обращения к серверу |
 | `bro image list [--project NAME] [--json]` | Список образов проекта |
 | `bro image rm IMAGE [--project NAME]` | Удалить образ |
 | `bro secret --project ID_OR_NAME file\|var add\|list\|remove ...` | Управлять секретами проекта |
+
+После успешной сборки сервер пересоздаёт на новом образе агентов проекта в пуле
+сборки, если замена безопасна. `--keep-agents` оставляет существующие контейнеры
+без изменений. `--no-wait` отключает только ожидание в клиенте.
 
 `bro build` и образы описаны в [BUILD.md](BUILD.md), `bro secret` —
 в [SECRETS.md](SECRETS.md).

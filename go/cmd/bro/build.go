@@ -26,7 +26,7 @@ const imagePollInterval = 3 * time.Second
 const imagePollFailures = 5
 
 func buildUsage(w io.Writer) {
-	fmt.Fprint(w, `usage: bro build [--pool NAME] [--no-wait] [--no-secrets]
+	fmt.Fprint(w, `usage: bro build [--pool NAME] [--keep-agents] [--no-wait] [--no-secrets]
        bro build --plan
 
 Read ./brood.yaml, the Ansible playbook in the repository root. Exactly one of
@@ -76,6 +76,7 @@ all. Synchronizing secrets requires an administrator.
 
 options:
   --pool NAME    build in this pool (default: chosen by the server)
+  --keep-agents  keep existing containers (default: recreate eligible agents on the new image)
   --no-wait      print the image ID and return without waiting for the build
   --no-secrets   do not read or synchronize the declared secrets
   --plan         print the resolved declaration as JSON with secret names only;
@@ -92,6 +93,7 @@ func (c command) build(ctx context.Context, args []string, guest bool) error {
 	flags := flag.NewFlagSet("build", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	pool := flags.String("pool", "", "pool")
+	keepAgents := flags.Bool("keep-agents", false, "keep existing agent containers")
 	noWait := flags.Bool("no-wait", false, "do not wait")
 	noSecrets := flags.Bool("no-secrets", false, "skip secrets")
 	planOnly := flags.Bool("plan", false, "print plan")
@@ -179,7 +181,7 @@ func (c command) build(ctx context.Context, args []string, guest bool) error {
 		fmt.Fprintf(c.out, "project %s synchronized; no image tasks are declared in %s\n", project.Name, build.Filename)
 		return nil
 	}
-	image, err := client.ImageBuild(ctx, synchronized.ID, *pool, snapshot, size)
+	image, err := client.ImageBuildWithOptions(ctx, synchronized.ID, clientapi.ImageBuildOptions{Pool: *pool, KeepAgents: *keepAgents}, snapshot, size)
 	if err != nil {
 		return fmt.Errorf("image build request: %w", err)
 	}

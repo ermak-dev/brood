@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,7 +82,7 @@ func (s *Server) imageProject(w http.ResponseWriter, r *http.Request) (store.Use
 }
 
 func (s *Server) handleProjectImages(w http.ResponseWriter, r *http.Request) {
-	_, projectID, ok := s.imageProject(w, r)
+	user, projectID, ok := s.imageProject(w, r)
 	if !ok {
 		return
 	}
@@ -96,6 +97,12 @@ func (s *Server) handleProjectImages(w http.ResponseWriter, r *http.Request) {
 			items = append(items, s.imageJSON(r.Context(), row))
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	keep, optionErr := keepImageAgents(query)
+	if err != nil || optionErr != nil {
+		writeDetail(w, http.StatusBadRequest, "keep_agents must be true or false; no build started")
 		return
 	}
 	if r.Header.Get("Content-Type") != "application/x-tar" {
@@ -132,7 +139,7 @@ func (s *Server) handleProjectImages(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := s.imageProject(w, r); !ok {
 		return
 	}
-	image, err := s.provider.startImageBuild(r.Context(), projectID, r.URL.Query().Get("pool"), digest, snapshot)
+	image, err := s.provider.startImageBuild(r.Context(), projectID, query.Get("pool"), digest, snapshot, user.ID, keep)
 	if err != nil {
 		var refusal *imageRefusal
 		switch {
@@ -211,7 +218,7 @@ func (m *provider) imagePool(ctx context.Context, name string) (store.Pool, erro
 
 // startImageBuild проверяет вход, резервирует контейнер и запускает сборку
 // в фоне. Запись сборки фиксируется до первой записи в PVE.
-func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, digest string, snapshot *os.File) (store.ProjectImage, error) {
+func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, digest string, snapshot *os.File, userID string, keepAgents bool) (store.ProjectImage, error) {
 	if m.identity == nil || m.buildContext == nil {
 		return store.ProjectImage{}, &imageRefusal{detail: "image builds are unavailable: the installation SSH identity is missing"}
 	}
@@ -253,7 +260,7 @@ func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, dig
 		_ = m.server.store.FinishProjectImage(context.WithoutCancel(ctx), image.ID, "failed", "the build container was not created: "+providerError(err))
 		return store.ProjectImage{}, &imageRefusal{detail: "the build container was not created: " + providerError(err)}
 	}
-	build := &imageBuild{provider: m, client: client, image: image, snapshot: snapshot, binary: binary}
+	build := &imageBuild{provider: m, client: client, image: image, snapshot: snapshot, binary: binary, userID: userID, keepAgents: keepAgents}
 	m.workers.Add(1)
 	go func() {
 		defer m.workers.Done()
@@ -267,6 +274,8 @@ func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, dig
 // deleteImage уничтожает контейнер образа и снимает запись. Идущую сборку
 // и образ с живыми клонами удалить нельзя.
 func (m *provider) deleteImage(ctx context.Context, image store.ProjectImage) error {
+	m.lifecycle.Lock()
+	defer m.lifecycle.Unlock()
 	if image.State == "building" {
 		return &imageRefusal{detail: "the image is still building"}
 	}
@@ -318,12 +327,14 @@ func destroyImageContainer(ctx context.Context, client proxmoxAPI, image store.P
 }
 
 type imageBuild struct {
-	provider *provider
-	client   proxmoxAPI
-	image    store.ProjectImage
-	snapshot *os.File
-	binary   []byte
-	log      imageLog
+	provider   *provider
+	client     proxmoxAPI
+	image      store.ProjectImage
+	snapshot   *os.File
+	binary     []byte
+	userID     string
+	keepAgents bool
+	log        imageLog
 }
 
 // run ведёт сборку до ready или failed. Неуспешная сборка убирает свой
@@ -367,9 +378,18 @@ func (b *imageBuild) run(parent context.Context, createTask string) {
 		_ = st.FinishProjectImage(durable, b.image.ID, "failed", reason)
 		return
 	}
+	b.publishReady(parent)
+}
+
+func (b *imageBuild) publishReady(ctx context.Context) {
+	durable, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer done()
+	st := b.provider.server.store
 	b.log.printf("== image ready\n")
 	_ = st.SetProjectImageLog(durable, b.image.ID, b.log.text())
-	_ = st.FinishProjectImage(durable, b.image.ID, "ready", "")
+	if err := st.FinishProjectImage(durable, b.image.ID, "ready", ""); err == nil && !b.keepAgents {
+		b.rollout(ctx)
+	}
 }
 
 func (b *imageBuild) build(ctx context.Context, createTask string) error {

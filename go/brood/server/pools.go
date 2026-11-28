@@ -37,6 +37,7 @@ type provider struct {
 	admission      sync.Mutex
 	lifecycle      sync.Mutex
 	effects        actorEffectGates
+	openTerminals  sync.Map // *proxy.Target на каждый открытый пишущий терминал
 	works          agentWorkCache
 }
 

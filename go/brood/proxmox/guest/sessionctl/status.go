@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,14 +28,26 @@ const statusCloneTimeout = 6 * time.Second
 // nothing and needs no proof for its answer: a session it cannot prove is
 // reported as offline, a clone it cannot read as unknown.
 func (e *engine) status(ctx context.Context, raw []byte) relay.SessionResponse {
-	var a struct{}
+	var a struct {
+		Rollout bool `json:"rollout"`
+	}
 	if decodeArgs(raw, &a) != nil {
-		return failure("status takes no arguments")
+		return failure("invalid status arguments")
 	}
 	status := relay.AgentStatus{Model: savedModel(e.config)}
 	status.Session, status.Error = e.sessionState(ctx)
 	cloneCtx, cancel := context.WithTimeout(ctx, statusCloneTimeout)
 	defer cancel()
+	if a.Rollout {
+		if status.Session != relay.SessionIdle {
+			return success(status)
+		}
+		git := helperGit{home: actorHome, root: fixedWorkspace}
+		w := workspaceEngine{root: git.root, git: git.run, stream: git.stream}
+		status.RolloutWorkspace = w.rolloutWorkspace(cloneCtx)
+		status.Session, status.Error = e.sessionState(ctx)
+		return success(status)
+	}
 	status.Clone, status.Branch, status.Uncommitted, status.Unpushed = cloneFacts(cloneCtx, helperGit{home: actorHome, root: fixedWorkspace})
 	return success(status)
 }
@@ -47,10 +60,10 @@ func (e *engine) sessionState(ctx context.Context) (state, code string) {
 		return relay.SessionOffline, ""
 	}
 	reply, err := e.call(ctx, ptysession.Request{Action: "status"})
-	turn := ""
-	if err == nil && reply.OK {
-		turn = reply.Turn
+	if err != nil || !reply.OK {
+		return relay.SessionUnknown, ""
 	}
+	turn := reply.Turn
 	_, activity, _ := ccmsg.ReadSessionActivity(id.PID)
 	switch {
 	case activity == "busy" || activity == "shell":
@@ -162,4 +175,61 @@ func cloneFacts(ctx context.Context, git helperGit) (clone, branch string, uncom
 		return unknown()
 	}
 	return relay.CloneGit, branch, uncommitted, unpushed
+}
+
+// Перед удалением CT проверяем весь клон, а не только текущую ветку ростера.
+func (e *workspaceEngine) rolloutWorkspace(ctx context.Context) string {
+	dir, err := openSafe(e.root, true)
+	if err != nil {
+		return "unknown"
+	}
+	defer dir.Close()
+	if _, err := os.Lstat(filepath.Join(e.root, ".git")); os.IsNotExist(err) {
+		_, err = dir.Readdirnames(1)
+		if err == io.EOF {
+			return "clean"
+		}
+		if err == nil {
+			return "dirty"
+		}
+		return "unknown"
+	}
+	if e.repository(ctx) != nil {
+		return "unknown"
+	}
+	for _, name := range []string{"worktrees", "rebase-apply", "rebase-merge", "MERGE_HEAD", "CHERRY_PICK_HEAD", "sequencer", "refs/stash"} {
+		if _, err := os.Lstat(filepath.Join(e.root, ".git", name)); !os.IsNotExist(err) {
+			return "unknown"
+		}
+	}
+	// Скрытые флаги индекса (assume-unchanged, skip-worktree) маскируют правки.
+	err = e.stream(ctx, []string{"ls-files", "-v", "-z"}, func(r *bufio.Reader) error {
+		for {
+			entry, err := r.ReadSlice(0)
+			if err == io.EOF && len(entry) == 0 {
+				return nil
+			}
+			if err != nil || len(entry) == 0 || entry[0] != 'H' {
+				return errors.New("unverified index entry")
+			}
+		}
+	})
+	if err != nil {
+		return "unknown"
+	}
+	dirty, err := e.dirty(ctx)
+	if err != nil {
+		return "unknown"
+	}
+	if dirty {
+		return "dirty"
+	}
+	count, err := e.git(ctx, "rev-list", "--count", "HEAD", "--all", "--not", "--remotes=origin")
+	if err != nil {
+		return "unknown"
+	}
+	if strings.TrimSpace(count) != "0" {
+		return "unpushed"
+	}
+	return "clean"
 }
