@@ -92,7 +92,7 @@ func TestRealBrowserWriterRejectsTerminalAndWorkspaceEffects(t *testing.T) {
 	}
 	e.call = run
 	e.prove = prove
-	r := e.handle(ctx, workspaceRequest("restart", `{"confirm":true}`))
+	r := e.handle(ctx, workspaceRequest("restart", `{"name":"peer"}`))
 	if r.OK || r.Outcome == "unknown" || !strings.Contains(r.Text, "writer conflict") {
 		t.Fatalf("browser writer stolen by stop: %+v", r)
 	}

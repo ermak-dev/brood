@@ -6,7 +6,7 @@ import "testing"
 // SPEC: Canonical operations are bounded and validated; legacy and canonical arguments cannot mix.
 func TestCommandRequestEnvelope(t *testing.T) {
 	for _, body := range []string{
-		`{"tool":"profile","arguments":{}}`,
+		`{"tool":"agents","arguments":{}}`,
 		`{"tool":"tail","arguments":{"name":"worker","lines":20}}`,
 		`{"tool":"send","arguments":{"to":"worker","message":"hello","wait_seconds":1}}`,
 	} {
@@ -15,10 +15,10 @@ func TestCommandRequestEnvelope(t *testing.T) {
 		}
 	}
 	for _, body := range []string{
-		`{"tool":"profile","arguments":{"uid":"other"}}`,
+		`{"tool":"agents","arguments":{"uid":"other"}}`,
 		`{"tool":"tail","arguments":{"name":"worker","path":"/etc/passwd"}}`,
 		`{"tool":"send","to":"worker","arguments":{"to":"other","message":"hello"}}`,
-		`{"tool":"profile","arguments":{},"tool":"agents"}`,
+		`{"tool":"agents","arguments":{},"tool":"agents"}`,
 		`{"tool":"unknown","arguments":{}}`,
 		`{"tool":"tail","arguments":{"name":"worker","name":"other"}}`,
 	} {

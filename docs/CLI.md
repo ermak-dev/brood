@@ -152,6 +152,8 @@ bro reset agent-1
 | `bro send [--wait SECONDS] [-s SWARM] NAME MESSAGE...` | Отправить сообщение агенту |
 | `bro tail NAME [-n LINES] [-f] [--grep TEXT] [-s SWARM]` | Показать последние строки вывода агента |
 | `bro slash NAME COMMAND [-s SWARM]` | Отправить слэш-команду в сессию агента |
+| `bro artifact publish NAME MEDIA_TYPE --file PATH` | Опубликовать версию файла в текущем рое; ограничения и пример — в [MCP.md](MCP.md#пример-для-согласования) |
+| `bro artifact get VERSION_ID` | Получить сохранённую версию и её содержимое в base64 |
 | `bro mcp [-s SWARM]` | Отдать эти команды модели как инструменты MCP через stdio |
 
 **attach.** Открывает настоящую консоль сессии агента: всё набранное уходит
@@ -283,7 +285,7 @@ bro agents --all
 
 ```sh
 bro build --plan             # проверить brood.yaml без сервера
-bro build                    # объявить проект и собрать образ из HEAD
+bro build                    # объявить проект и собрать образ из рабочей копии
 bro image list
 bro reset agent-1            # пересоздать контейнер агента
 bro add agent-2              # новый агент — клон последнего готового образа

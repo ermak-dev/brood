@@ -288,24 +288,23 @@ func TestProjectSecretAppLaunchContract(t *testing.T) {
 }
 
 func TestProjectSecretRefreshBeforeSessionHelper(t *testing.T) {
-	for _, op := range []string{"restart", "recycle"} {
-		var events []string
-		connection, cancel := context.WithCancel(context.Background())
-		refresh := func(context.Context) error { events = append(events, "refresh"); return errors.New("opaque") }
-		run := func(context.Context, relay.SessionRequest) relay.SessionResponse {
-			events = append(events, "helper")
-			return relay.SessionResponse{Outcome: "completed"}
-		}
-		h := newSessionHandlerWithSecrets(connection, refresh, run)
-		response := h(context.Background(), relay.SessionRequest{Operation: op, Arguments: json.RawMessage(`{"confirm":true}`)})
-		if response.Outcome != "failed" || strings.Contains(response.Text, "opaque") || !reflect.DeepEqual(events, []string{"refresh"}) {
-			t.Fatal("old session touched after refresh failure", events, response)
-		}
-		cancel()
-		events = nil
-		h(context.Background(), relay.SessionRequest{Operation: op})
-		if len(events) != 0 {
-			t.Fatal("closed connection refreshed")
-		}
+	const op = "restart"
+	var events []string
+	connection, cancel := context.WithCancel(context.Background())
+	refresh := func(context.Context) error { events = append(events, "refresh"); return errors.New("opaque") }
+	run := func(context.Context, relay.SessionRequest) relay.SessionResponse {
+		events = append(events, "helper")
+		return relay.SessionResponse{Outcome: "completed"}
+	}
+	h := newSessionHandlerWithSecrets(connection, refresh, run)
+	response := h(context.Background(), relay.SessionRequest{Operation: op, Arguments: json.RawMessage(`{"name":"peer"}`)})
+	if response.Outcome != "failed" || strings.Contains(response.Text, "opaque") || !reflect.DeepEqual(events, []string{"refresh"}) {
+		t.Fatal("old session touched after refresh failure", events, response)
+	}
+	cancel()
+	events = nil
+	h(context.Background(), relay.SessionRequest{Operation: op})
+	if len(events) != 0 {
+		t.Fatal("closed connection refreshed")
 	}
 }

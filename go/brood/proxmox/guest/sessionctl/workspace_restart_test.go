@@ -5,11 +5,10 @@ package sessionctl
 // FEATURE: Session restart in a workspace that is no Git checkout (#158).
 // SPEC: Restart keeps the workspace and runs no Git effect, so it does not
 // require a checkout: an actor without origin starts with a plain directory,
-// and the session itself may leave a repository that wipe refuses. Restart
+// and the session itself may leave an unrecognized repository. Restart
 // keeps every other proof: the fixed directory, a live session with its holder
 // proof, a quiet workspace before launch, an unknown outcome after any
-// unconfirmed effect. Wipe and recycle clean the clone and still refuse such a
-// workspace before the session stops.
+// unconfirmed effect.
 // IMPLEMENTATION: Real fixtures in a temporary directory; the PTY holder is
 // replaced by a session that gets a new identity once launched.
 // RESULT: IMPLEMENTED with real Git confined to temporary fixtures.
@@ -27,7 +26,7 @@ import (
 )
 
 // notCheckouts are workspaces that pass no repository proof, with the reason
-// that wipe and recycle give for each.
+// each repository proof fails.
 var notCheckouts = []struct {
 	name   string
 	plant  func(t *testing.T, root string)
@@ -95,12 +94,15 @@ func TestWorkspaceRestartWithoutCheckout(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			e := workspaceFixture(t)
 			c.plant(t, e.root)
+			if err := e.repository(context.Background()); err == nil || !strings.Contains(err.Error(), c.reason) {
+				t.Fatalf("repository proof: %v", err)
+			}
 			writeFile(t, filepath.Join(e.root, "notes"), "work in progress\n")
 			launchingSession(e)
 			refuseGitEffects(t, e)
 			actions := holderActions(e)
-			r := e.handle(context.Background(), workspaceRequest("restart", `{"confirm":true}`))
-			if !r.OK || !strings.Contains(r.Text, `"workspace_preserved":true`) {
+			r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`))
+			if !r.OK || !strings.Contains(r.Text, `"workspace":"kept"`) {
 				t.Fatalf("restart without checkout: %+v", r)
 			}
 			if strings.Join(*actions, ",") != "stop,ensure" {
@@ -186,7 +188,7 @@ func TestWorkspaceRestartWithoutCheckoutKeepsProofs(t *testing.T) {
 			actions := holderActions(e)
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 			defer cancel()
-			r := e.handle(ctx, workspaceRequest("restart", `{"confirm":true}`))
+			r := e.handle(ctx, workspaceRequest("restart", `{"name":"peer"}`))
 			if r.OK || r.Outcome != c.outcome || !strings.Contains(r.Text, c.reason) || strings.Join(*actions, ",") != c.actions {
 				t.Fatalf("restart without checkout: %+v holder=%v", r, *actions)
 			}

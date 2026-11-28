@@ -4,7 +4,6 @@ package guest
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -13,8 +12,6 @@ import (
 	"brood.dev/go/brood/proxmox/relay"
 )
 
-// FEATURE: The public terminal utility and helper use the same canonical arguments.
-// SPEC: Defaults and opaque snapshot cursors survive both CLI/MCP and controller validation.
 func TestTerminalReadWaitsForChangedSnapshot(t *testing.T) {
 	f := terminalFixtureNew(t)
 	original := f.c.step
@@ -36,18 +33,8 @@ func TestTerminalReadWaitsForChangedSnapshot(t *testing.T) {
 	}
 }
 
-func TestTerminalCatalogArgumentsRoundTrip(t *testing.T) {
-	f := terminalFixtureNew(t)
-	inv, err := command.ParseTool("session_terminal", json.RawMessage(`{"name":"worker","action":"open"}`))
-	if err != nil {
-		t.Fatal(err)
+func TestTerminalIsPrivateSessionOperation(t *testing.T) {
+	if _, ok := command.Lookup("session_terminal"); ok {
+		t.Fatal("private session operation advertised in the command catalog")
 	}
-	got := f.c.Handle(context.Background(), relay.SessionRequest{Operation: inv.Name, Arguments: inv.Arguments, Caller: "operator"})
-	page := terminalPage(t, got)
-	args := fmt.Sprintf(`{"name":"worker","action":"read","tid":%q,"seq":1,"cursor":%q}`, page.TID, page.Cursor)
-	inv, err = command.ParseTool("session_terminal", json.RawMessage(args))
-	if err != nil {
-		t.Fatal(err)
-	}
-	terminalPage(t, f.c.Handle(context.Background(), relay.SessionRequest{Operation: inv.Name, Arguments: inv.Arguments, Caller: "operator"}))
 }

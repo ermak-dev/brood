@@ -190,7 +190,8 @@ class ProjectScopeTests(unittest.TestCase):
     def test_start_fetch_failure_precedes_tracker_writes(self):
         from brood.dev.cli.bug import start
 
-        with mock.patch.object(gitlab, "require_local_project", return_value="/checkout"), \
+        with gitlab.project_scope("group/project"), \
+                mock.patch.object(gitlab, "require_local_project", return_value="/checkout"), \
                 mock.patch.object(gitlab, "issue", return_value={"labels": ["type::bug"], "title": "test"}), \
                 mock.patch.object(gitlab, "relabel") as relabel, \
                 mock.patch.object(gitlab, "comment") as comment, \

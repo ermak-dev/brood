@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"brood.dev/go/brood/proxmox/guest/ptysession"
@@ -36,7 +35,7 @@ func TestWorkspaceStopRefusesUnprovenHolder(t *testing.T) {
 		calls++
 		return liveReply(), nil
 	}
-	r := e.handle(context.Background(), workspaceRequest("restart", `{"confirm":true}`))
+	r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`))
 	if r.OK || calls != 0 {
 		t.Fatalf("unproven holder stopped: %+v calls=%d", r, calls)
 	}
@@ -59,7 +58,7 @@ func TestWorkspaceStopRefusalDoesNotCleanOrLaunch(t *testing.T) {
 		}
 		return ptysession.Reply{Outcome: "refused", Error: "browser writer conflict"}, nil
 	}
-	r := e.handle(context.Background(), workspaceRequest("recycle", `{"confirm":true}`))
+	r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`))
 	if r.OK || r.Outcome == "unknown" || effects != 1 {
 		t.Fatalf("refused stop: %+v effects=%d", r, effects)
 	}
@@ -82,7 +81,7 @@ func TestWorkspaceCancellationAfterLaunchIsUnconfirmed(t *testing.T) {
 		}
 		return liveReply(), nil
 	}
-	r := e.handle(ctx, workspaceRequest("restart", `{"confirm":true}`))
+	r := e.handle(ctx, workspaceRequest("restart", `{"name":"peer"}`))
 	if r.OK || r.Outcome != "unknown" {
 		t.Fatalf("canceled launch reported success: %+v", r)
 	}
@@ -97,9 +96,8 @@ func TestWorkspaceStatusFailureIsUnknown(t *testing.T) {
 		}
 		return stream(ctx, args, consume)
 	}
-	r := e.handle(context.Background(), workspaceRequest("workspace", `{}`))
-	if !r.OK || !strings.Contains(r.Text, `"git":"unknown"`) {
-		t.Fatalf("unknown status: %+v", r)
+	if _, err := e.dirty(context.Background()); err == nil {
+		t.Fatal("failed status reported as known")
 	}
 }
 func TestWorkspaceHooksAndIgnoredOutput(t *testing.T) {
@@ -116,10 +114,11 @@ func TestWorkspaceHooksAndIgnoredOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.root, "output/build"), []byte("ignored output"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if r := e.handle(context.Background(), workspaceRequest("wipe", `{"confirm":true}`)); !r.OK {
-		t.Fatalf("safe hooks override: %+v", r)
+	launchingSession(e)
+	if r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`)); !r.OK {
+		t.Fatal(r)
 	}
-	if _, err := os.Stat(filepath.Join(e.root, "output")); !os.IsNotExist(err) {
-		t.Fatal("ignored output retained")
+	if got := readFile(t, filepath.Join(e.root, "output/build")); got != "ignored output" {
+		t.Fatal("restart changed ignored output")
 	}
 }

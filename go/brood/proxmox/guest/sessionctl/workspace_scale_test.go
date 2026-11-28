@@ -2,19 +2,12 @@
 
 package sessionctl
 
-// FEATURE: Workspace operations on a clone of real size (#225).
-// SPEC: An index listing, a status and the reports of reset and clean far
-// over the helper's output cap neither refuse nor leave unknown workspace
-// facts, restart, recycle and wipe.
-// IMPLEMENTATION: Real Git on temporary fixtures; the PTY holder is replaced
-// by a session that gets a new identity on every stop.
-// RESULT: IMPLEMENTED with real Git effects confined to temporary fixtures.
+// Проверки на настоящем индексе и рабочем дереве больше лимита вывода helper.
 
 import (
 	"bufio"
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +19,7 @@ import (
 // several times over.
 const outputCap = 48 * 1024
 
-// sessionGenerations lets restart and recycle prove a new session after
+// sessionGenerations lets restart prove a new session after
 // every stop, however many operations run on e.
 func sessionGenerations(e *workspaceEngine) {
 	generation := 0
@@ -47,13 +40,6 @@ func plantUntracked(t *testing.T, root string, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
 		writeFile(t, filepath.Join(root, fmt.Sprintf("untracked-build-output-%04d.tmp", i)), "output\n")
-	}
-}
-
-func requireNoUntracked(t *testing.T, root string) {
-	t.Helper()
-	if _, err := os.Stat(filepath.Join(root, "untracked-build-output-0000.tmp")); !os.IsNotExist(err) {
-		t.Fatal("untracked output retained")
 	}
 }
 
@@ -107,37 +93,26 @@ func TestHelperGitOutputIsCapped(t *testing.T) {
 func TestWorkspaceOperationsOnLargeIndex(t *testing.T) {
 	e := largeIndexFixture(t)
 	sessionGenerations(e)
-	if r := e.handle(context.Background(), workspaceRequest("workspace", `{}`)); !r.OK || !strings.Contains(r.Text, `"git":"clean"`) {
-		t.Fatalf("facts: %+v", r)
+	if err := e.repository(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-	for _, op := range []string{"restart", "recycle", "wipe"} {
-		if r := e.handle(context.Background(), workspaceRequest(op, `{"confirm":true}`)); !r.OK {
-			t.Fatalf("%s: %+v", op, r)
-		}
+	if r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`)); !r.OK {
+		t.Fatal(r)
 	}
 }
-
 func TestWorkspaceOperationsOnLargeChanges(t *testing.T) {
 	e := workspaceFixture(t)
 	sessionGenerations(e)
 	plantUntracked(t, e.root, 3000)
-	if r := e.handle(context.Background(), workspaceRequest("workspace", `{}`)); !r.OK || !strings.Contains(r.Text, `"git":"dirty"`) {
-		t.Fatalf("facts: %+v", r)
+	if dirty, err := e.dirty(context.Background()); err != nil || !dirty {
+		t.Fatalf("dirty = %v, %v", dirty, err)
 	}
-	for _, op := range []string{"wipe", "recycle"} {
-		plantUntracked(t, e.root, 3000)
-		if r := e.handle(context.Background(), workspaceRequest(op, `{"confirm":true}`)); !r.OK {
-			t.Fatalf("%s: %+v", op, r)
+	if r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`)); !r.OK {
+		t.Fatal(r)
+	}
+	for i := 0; i < 3000; i++ {
+		if readFile(t, filepath.Join(e.root, fmt.Sprintf("untracked-build-output-%04d.tmp", i))) != "output\n" {
+			t.Fatalf("restart changed file %d", i)
 		}
-		requireNoUntracked(t, e.root)
-	}
-	// reset --hard называет subject нового HEAD.
-	fixtureGit(t, e.root, "commit", "--quiet", "--allow-empty", "-m", strings.Repeat("s", 2*outputCap))
-	writeFile(t, filepath.Join(e.root, "tracked"), "changed\n")
-	if r := e.handle(context.Background(), workspaceRequest("wipe", `{"confirm":true}`)); !r.OK {
-		t.Fatalf("wipe under a long subject: %+v", r)
-	}
-	if readFile(t, filepath.Join(e.root, "tracked")) != "original\n" {
-		t.Fatal("wipe did not restore the commit")
 	}
 }

@@ -149,7 +149,7 @@ func TestClaudeLaunchDisablesFeedbackWithoutContextPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1", "ANTHROPIC_MODEL=glm-5.3"} {
+	for _, want := range []string{"DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("session env lacks %s: %q", want, env)
 		}

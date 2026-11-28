@@ -27,7 +27,7 @@ func TestSwarmEmptyCompletedSSHRoundTrip(t *testing.T) {
 	defer cancel()
 	select {
 	case call := <-calls:
-		got := call(ctx, SwarmRequest{Tool: "agents"})
+		got := call(ctx, SwarmRequest{Tool: "agents", Arguments: []byte(`{}`)})
 		if !got.OK || got.Text != "" || got.Outcome != "completed" || string(got.Data) != string(data) {
 			t.Fatalf("empty completed response lost: %+v", got)
 		}
@@ -66,7 +66,7 @@ func TestSwarmResponseEnvelope(t *testing.T) {
 		{`{"ok":true,"text":"x"} {}`, false},
 	} {
 		t.Run(tc.wire, func(t *testing.T) {
-			got := swarmCaller(responseSSHConn{wire: tc.wire}, context.Background())(context.Background(), SwarmRequest{Tool: "agents"})
+			got := swarmCaller(responseSSHConn{wire: tc.wire}, context.Background())(context.Background(), SwarmRequest{Tool: "agents", Arguments: []byte(`{}`)})
 			if tc.valid {
 				if got.Text == "swarm service unavailable or request refused" {
 					t.Fatalf("valid response rejected: %+v", got)

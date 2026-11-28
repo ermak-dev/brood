@@ -2,14 +2,7 @@
 
 package guest
 
-// FEATURE: Installation Claude Code models in the actor environment (#263).
-// SPEC: The workspace response may carry models {model, smallModel}, each an
-// optional printable ASCII name, with or without origin. The supervisor stages
-// them with the origin, and the app wrapper adds them to the Claude Code
-// environment of pinned 2.1.310: the main model is the session model and the
-// opus and sonnet aliases, the small model the haiku alias, which also serves
-// background tasks. Without models the environment is the previous one, so
-// an old server without the field keeps the old behavior.
+// Имя основной модели приходит с ролью; окружение задаёт только малую модель.
 
 import (
 	"bytes"
@@ -32,9 +25,9 @@ func TestClaudeModelEnv(t *testing.T) {
 		want   []string
 	}{
 		{actormodel.Models{}, nil},
-		{actormodel.Models{Model: "glm-5.3"}, []string{"ANTHROPIC_MODEL=glm-5.3", "ANTHROPIC_DEFAULT_OPUS_MODEL=glm-5.3", "ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.3"}},
+		{actormodel.Models{Model: "glm-5.3"}, nil},
 		{actormodel.Models{Small: "glm-5.3-flash"}, []string{"ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash"}},
-		{actormodel.Models{Model: "glm-5.3", Small: "glm-5.3-flash"}, []string{"ANTHROPIC_MODEL=glm-5.3", "ANTHROPIC_DEFAULT_OPUS_MODEL=glm-5.3", "ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.3", "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash"}},
+		{actormodel.Models{Model: "glm-5.3", Small: "glm-5.3-flash"}, []string{"ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash"}},
 	} {
 		if got := claudeModelEnv(tc.models); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%+v: %q; want %q", tc.models, got, tc.want)
@@ -145,7 +138,7 @@ func TestProjectAppPassesInstallationModels(t *testing.T) {
 	if !reflect.DeepEqual(env, append(slices.Clone(previous), claudeModelEnv(actormodel.Models{Model: "glm-5.3", Small: "glm-5.3-flash"})...)) {
 		t.Fatalf("models not appended to the Claude environment: %q", env)
 	}
-	for _, want := range []string{"ANTHROPIC_MODEL=glm-5.3", "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash", "ANTHROPIC_BASE_URL=http://127.0.0.1:8317"} {
+	for _, want := range []string{"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1", "ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-5.3-flash", "ANTHROPIC_BASE_URL=http://127.0.0.1:8317"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("missing %s", want)
 		}

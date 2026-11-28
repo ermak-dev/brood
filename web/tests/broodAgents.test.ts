@@ -1,0 +1,47 @@
+import { describe, expect, spyOn, test } from 'bun:test';
+import { agentsOf, rememberQuery, visiblePath } from '@/features/brood/routes';
+import { agentsApi } from '@/services/brood/agents';
+
+describe('flat agent table', () => {
+  test('opening another swarm keeps table preferences but drops the previous selection', () => {
+    rememberQuery('/agents', '?swarm=old&open=alice&q=alice&sort=name&dir=asc&state=running');
+    try {
+      const url = new URL(agentsOf('new swarm', 'project'), 'https://panel.invalid');
+      expect(url.pathname).toBe('/agents');
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        swarm: 'new swarm',
+        project: 'project',
+        sort: 'name',
+        dir: 'asc',
+        state: 'running',
+      });
+      expect(visiblePath(url.pathname, false)).toBe(true);
+      expect(visiblePath('/pools', false)).toBe(false);
+      expect(visiblePath('/pools', true)).toBe(true);
+    } finally {
+      rememberQuery('/agents', '');
+    }
+  });
+
+  test('the flat list distinguishes a clean clone from one that has not been measured', async () => {
+    const fetch = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json([
+        { name: 'alpha', swarm: 'first', ctid: 201, work: { activity: 'free', uncommitted: 0 } },
+        { name: 'alpha', swarm: 'second', ctid: 0 },
+      ])
+    );
+    try {
+      const [ready, provisioning] = await agentsApi.list();
+      expect(fetch).toHaveBeenCalledWith('/api/agents', expect.objectContaining({ method: 'GET' }));
+      expect(ready).toMatchObject({
+        swarmId: 'first',
+        ctid: 201,
+        activity: 'free',
+        uncommitted: 0,
+      });
+      expect(provisioning).toMatchObject({ swarmId: 'second', ctid: null, uncommitted: null });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+});

@@ -5,7 +5,7 @@ package sessionctl
 // FEATURE: Helper Git runs no code the actor planted (#183).
 // SPEC: With the production flags and environment, only HOME relocated into
 // the fixture, neither hooks of the clone nor a global configuration in HOME
-// run anything, and the filter they define converts nothing, in workspace facts and wipe.
+// run anything, and the filter they define converts nothing, during status and restart.
 // IMPLEMENTATION: Every hook, filter and fsmonitor only creates a marker file;
 // the test drives workspaceEngine.handle as is.
 // RESULT: IMPLEMENTED with real Git effects confined to temporary fixtures.
@@ -60,7 +60,7 @@ func requireNoMarkers(t *testing.T, markers string) {
 	}
 }
 
-// The tree names the filter too: facts and wipe keep the tree's attributes
+// The tree names the filter too: status and restart keep the tree's attributes
 // but have no driver for it.
 const filterEverything = "* filter=marker\n"
 
@@ -69,14 +69,15 @@ func TestWorkspaceRunsNoActorCode(t *testing.T) {
 	e := workspaceFixtureWith(t, home, map[string]string{".gitattributes": filterEverything})
 	markers := plantHostileGit(t, e.root, home)
 	writeFile(t, filepath.Join(e.root, "tracked"), "changed\n")
-	if r := e.handle(context.Background(), workspaceRequest("workspace", `{}`)); !r.OK || !strings.Contains(r.Text, `"git":"dirty"`) {
-		t.Fatalf("facts: %+v", r)
+	if dirty, err := e.dirty(context.Background()); err != nil || !dirty {
+		t.Fatalf("dirty = %v, %v", dirty, err)
 	}
-	if r := e.handle(context.Background(), workspaceRequest("wipe", `{"confirm":true}`)); !r.OK {
-		t.Fatalf("wipe: %+v", r)
+	launchingSession(e)
+	if r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`)); !r.OK {
+		t.Fatal(r)
 	}
-	if readFile(t, filepath.Join(e.root, "tracked")) != "original\n" {
-		t.Fatal("wipe did not restore the commit")
+	if readFile(t, filepath.Join(e.root, "tracked")) != "changed\n" {
+		t.Fatal("restart changed the working tree")
 	}
 	requireNoMarkers(t, markers)
 }

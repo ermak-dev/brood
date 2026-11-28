@@ -16,65 +16,62 @@ import (
 )
 
 func TestWorkspaceTransitionWaitsForTeardownAndNewProof(t *testing.T) {
-	for _, op := range []string{"restart", "recycle"} {
-		t.Run(op, func(t *testing.T) {
-			e := workspaceFixture(t)
-			stopped, launched := false, false
-			quietCalls, newProofs, resets := 0, 0, 0
-			old := identity{PID: 123, SessionID: "old", Process: "old-start", HolderProof: "holder"}
-			e.prove = func(context.Context) (identity, error) {
-				if !launched {
-					return old, nil
-				}
-				newProofs++
-				switch newProofs {
-				case 1:
-					return identity{}, errors.New("record not ready")
-				case 2:
-					return old, nil
-				default:
-					return identity{PID: 124, SessionID: "new", Process: "new-start"}, nil
-				}
+
+	e := workspaceFixture(t)
+	stopped, launched := false, false
+	quietCalls, newProofs, resets := 0, 0, 0
+	old := identity{PID: 123, SessionID: "old", Process: "old-start", HolderProof: "holder"}
+	e.prove = func(context.Context) (identity, error) {
+		if !launched {
+			return old, nil
+		}
+		newProofs++
+		switch newProofs {
+		case 1:
+			return identity{}, errors.New("record not ready")
+		case 2:
+			return old, nil
+		default:
+			return identity{PID: 124, SessionID: "new", Process: "new-start"}, nil
+		}
+	}
+	e.quiet = func(context.Context) (bool, error) {
+		if !stopped || launched {
+			t.Fatal("quiet scan outside stop/launch boundary")
+		}
+		quietCalls++
+		return quietCalls >= 3, nil
+	}
+	e.call = func(_ context.Context, req ptysession.Request) (ptysession.Reply, error) {
+		switch req.Action {
+		case "stop":
+			if stopped {
+				t.Fatal("stop repeated")
 			}
-			e.quiet = func(context.Context) (bool, error) {
-				if !stopped || launched {
-					t.Fatal("quiet scan outside stop/launch boundary")
-				}
-				quietCalls++
-				return quietCalls >= 3, nil
+			stopped = true
+		case "ensure":
+			if launched || quietCalls < 3 {
+				t.Fatal("launch before quiet or repeated")
 			}
-			e.call = func(_ context.Context, req ptysession.Request) (ptysession.Reply, error) {
-				switch req.Action {
-				case "stop":
-					if stopped {
-						t.Fatal("stop repeated")
-					}
-					stopped = true
-				case "ensure":
-					if launched || quietCalls < 3 {
-						t.Fatal("launch before quiet or repeated")
-					}
-					launched = true
-				}
-				return liveReply(), nil
+			launched = true
+		}
+		return liveReply(), nil
+	}
+	git := e.git
+	e.git = func(ctx context.Context, args ...string) (string, error) {
+		if args[0] == "reset" || args[0] == "clean" {
+			if quietCalls < 3 {
+				t.Fatal("cleanup before old processes stopped")
 			}
-			git := e.git
-			e.git = func(ctx context.Context, args ...string) (string, error) {
-				if args[0] == "reset" || args[0] == "clean" {
-					if quietCalls < 3 {
-						t.Fatal("cleanup before old processes stopped")
-					}
-					resets++
-				}
-				return git(ctx, args...)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			r := e.handle(ctx, workspaceRequest(op, `{"confirm":true}`))
-			if !r.OK || !launched || newProofs != 3 || (op == "recycle" && resets != 2) {
-				t.Fatalf("delayed transition: %+v launched=%v proofs=%d cleanup=%d", r, launched, newProofs, resets)
-			}
-		})
+			resets++
+		}
+		return git(ctx, args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	r := e.handle(ctx, workspaceRequest("restart", `{"name":"peer"}`))
+	if !r.OK || !launched || newProofs != 3 || resets != 0 {
+		t.Fatalf("delayed transition: %+v launched=%v proofs=%d cleanup=%d", r, launched, newProofs, resets)
 	}
 }
 
@@ -99,7 +96,7 @@ func TestWorkspaceTransitionWaitsForNewProof(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	r := e.handle(ctx, workspaceRequest("restart", `{"confirm":true}`))
+	r := e.handle(ctx, workspaceRequest("restart", `{"name":"peer"}`))
 	if !r.OK || proofs != 3 {
 		t.Fatalf("delayed proof: %+v attempts=%d", r, proofs)
 	}
@@ -147,7 +144,7 @@ func TestWorkspaceTransitionTimeoutAndCancellation(t *testing.T) {
 					return liveReply(), nil
 				}
 				start := time.Now()
-				r := e.handle(ctx, workspaceRequest("restart", `{"confirm":true}`))
+				r := e.handle(ctx, workspaceRequest("restart", `{"name":"peer"}`))
 				wantLaunches := 1
 				if phase == "stop" {
 					wantLaunches = 0
@@ -181,7 +178,7 @@ func TestWorkspaceTransitionRechecksRepositoryAfterWaiting(t *testing.T) {
 		}
 		return liveReply(), nil
 	}
-	r := e.handle(context.Background(), workspaceRequest("restart", `{"confirm":true}`))
+	r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`))
 	if r.OK || r.Outcome != "unknown" || quietCalls < 2 || launches != 0 || !strings.Contains(r.Text, "repository proof was lost") {
 		t.Fatalf("repository changed while waiting: %+v quiet=%d launches=%d", r, quietCalls, launches)
 	}
@@ -197,7 +194,7 @@ func TestWorkspaceTransitionInventoryErrorDoesNotLaunch(t *testing.T) {
 		}
 		return liveReply(), nil
 	}
-	r := e.handle(context.Background(), workspaceRequest("restart", `{"confirm":true}`))
+	r := e.handle(context.Background(), workspaceRequest("restart", `{"name":"peer"}`))
 	if r.OK || r.Outcome != "unknown" || launches != 0 || scans != 1 {
 		t.Fatalf("unknown inventory: %+v launches=%d scans=%d", r, launches, scans)
 	}

@@ -28,19 +28,19 @@ func TestDecodeAddRequest(t *testing.T) {
 		wire  string
 		valid bool
 	}{
-		{`{"tool":"add","to":"peer-1"}`, true},
-		{`{"tool":"add","to":"a"}`, true},
+		{`{"tool":"add","arguments":{"name":"peer-1"}}`, true},
+		{`{"tool":"add","arguments":{"name":"a"}}`, true},
 		{`{"tool":"add"}`, false},
-		{`{"tool":"add","to":"Peer"}`, false},
-		{`{"tool":"add","to":"peer-"}`, false},
-		{`{"tool":"add","to":"../peer"}`, false},
-		{`{"tool":"add","to":"peer","message":"hello"}`, false},
-		{`{"tool":"add","to":"peer","wait_seconds":1}`, false},
-		{`{"tool":"add","to":"peer","role":"master"}`, false},
-		{`{"tool":"add","to":"peer","pool":"other"}`, false},
-		{`{"tool":"add","to":"peer","token":"secret"}`, false},
-		{`{"tool":"add","to":"peer","actor_uid":"other"}`, false},
-		{`{"tool":"add","to":"peer","generation":4}`, false},
+		{`{"tool":"add","arguments":{"name":"Peer"}}`, true},
+		{`{"tool":"add","arguments":{"name":"peer-"}}`, true},
+		{`{"tool":"add","arguments":{"name":"../peer"}}`, true},
+		{`{"tool":"add","arguments":{"name":"peer","message":"hello"}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","wait_seconds":1}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","role":"master"}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","pool":"other"}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","token":"secret"}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","actor_uid":"other"}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","generation":4}}`, false},
 	} {
 		if _, valid := DecodeSwarmRequest([]byte(tc.wire)); valid != tc.valid {
 			t.Errorf("valid=%v for %s", valid, tc.wire)

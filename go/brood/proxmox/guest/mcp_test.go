@@ -10,15 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"brood.dev/go/brood/mcp"
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxmox/relay"
 )
 
-// FEATURE: Brood orchestration through the shared command adapter.
-// SPEC: Preserve agents/add/send and forward extended catalog arguments.
-// IMPLEMENTATION: Share the MCP lifecycle and retain legacy scoped request mapping.
-// RESULT: IMPLEMENTED — strict arguments, name bounds and server refusals verified.
-// STATUS: DONE
 func TestMCPToolsUseOnlySwarmBroker(t *testing.T) {
 	input := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -30,6 +25,9 @@ func TestMCPToolsUseOnlySwarmBroker(t *testing.T) {
 	var calls []relay.SwarmRequest
 	err := ServeMCP(context.Background(), strings.NewReader(input), &out, func(_ context.Context, req relay.SwarmRequest) relay.SwarmResponse {
 		calls = append(calls, req)
+		if req.Tool == command.GuestToolList {
+			return relay.SwarmResponse{OK: true, Data: json.RawMessage(`["send","add","agents"]`)}
+		}
 		return relay.SwarmResponse{OK: true, Text: "submitted; delivery unconfirmed"}
 	})
 	if err != nil {
@@ -44,7 +42,7 @@ func TestMCPToolsUseOnlySwarmBroker(t *testing.T) {
 		}
 		responses = append(responses, response)
 	}
-	if len(responses) != 4 || len(calls) != 2 {
+	if len(responses) != 4 || len(calls) != 3 || calls[0].Tool != command.GuestToolList {
 		t.Fatalf("responses=%d calls=%v", len(responses), calls)
 	}
 	init := responses[0]["result"].(map[string]any)
@@ -52,12 +50,11 @@ func TestMCPToolsUseOnlySwarmBroker(t *testing.T) {
 		t.Fatalf("initialize: %v", init)
 	}
 	tools := responses[1]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != len(mcp.GuestSpecs()) {
+	if len(tools) != 3 {
 		t.Fatalf("tools: %v", tools)
 	}
 	var add map[string]any
-	for i, spec := range mcp.GuestSpecs() {
-		name := spec.ToolName
+	for i, name := range []string{"agents", "send", "add"} {
 		tool := tools[i].(map[string]any)
 		if name == "add" {
 			add = tool
@@ -74,7 +71,7 @@ func TestMCPToolsUseOnlySwarmBroker(t *testing.T) {
 	if len(properties) != 2 || properties["name"] == nil || properties["origin"] == nil || len(schema["required"].([]any)) != 1 || schema["required"].([]any)[0] != "name" || add["annotations"].(map[string]any)["readOnlyHint"] != false {
 		t.Fatalf("add schema: %v", add)
 	}
-	if calls[0].Tool != "send" || !strings.Contains(string(calls[0].Arguments), `"to":"peer"`) || !strings.Contains(string(calls[0].Arguments), `"wait_seconds":2`) || calls[1].Tool != "agents" {
+	if calls[1].Tool != "send" || !strings.Contains(string(calls[1].Arguments), `"to":"peer"`) || !strings.Contains(string(calls[1].Arguments), `"wait_seconds":2`) || calls[2].Tool != "agents" {
 		t.Fatalf("calls: %v", calls)
 	}
 }
@@ -88,10 +85,7 @@ func TestMCPAddContract(t *testing.T) {
 		{`{"name":"a"}`, true},
 		{`{"name":"` + strings.Repeat("a", 63) + `"}`, true},
 		{`{}`, false}, {`{"name":""}`, false},
-		{`{"name":"Peer"}`, false}, {`{"name":"-peer"}`, false},
-		{`{"name":"peer-"}`, false}, {`{"name":"peer_name"}`, false},
-		{`{"name":"../peer"}`, false}, {`{"name":"two peers"}`, false},
-		{`{"name":"` + strings.Repeat("a", 64) + `"}`, false},
+		{`{"name":"Peer"}`, true}, // Синтаксис имени проверяет сервер, не транспорт.
 		{`{"name":"peer","to":"other"}`, false},
 		{`{"name":"peer","message":""}`, false},
 		{`{"name":"peer","wait_seconds":0}`, false},
@@ -120,12 +114,12 @@ func TestMCPAddContract(t *testing.T) {
 				if _, ok := ctx.Deadline(); !ok {
 					t.Fatal("missing bounded deadline")
 				}
-				return relay.SwarmResponse{Text: "only an authorized master may create peers"}
+				return relay.SwarmResponse{Text: "the assigned role cannot create peers"}
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.valid && (calls != 1 || !strings.Contains(out.String(), `"isError":true`) || !strings.Contains(out.String(), "only an authorized master")) {
+			if tc.valid && (calls != 1 || !strings.Contains(out.String(), `"isError":true`) || !strings.Contains(out.String(), "assigned role cannot create peers")) {
 				t.Fatalf("calls=%d output=%s", calls, &out)
 			}
 			if !tc.valid && (calls != 0 || !strings.Contains(out.String(), `"code":-32602`)) {
@@ -152,7 +146,7 @@ func TestMCPBroodInstructions(t *testing.T) {
 	if response.Result.ServerInfo.Name != "brood" {
 		t.Fatalf("serverInfo: %+v", response)
 	}
-	for _, text := range []string{"Brood", "mcp__brood__send", "mcp__brood__agents", "not upstream Mop", "agents()", "role", "only an authorized master", "send", "unconfirmed"} {
+	for _, text := range []string{"brood", "agents", "role", "permitted targets", "send", "to=operator", "unconfirmed"} {
 		if !strings.Contains(response.Result.Instructions, text) {
 			t.Errorf("instructions missing %q: %s", text, response.Result.Instructions)
 		}
