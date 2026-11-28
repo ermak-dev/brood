@@ -29,12 +29,12 @@ func TestSwarmBrokerUsesCurrentConnectionAndRefusesSpoofing(t *testing.T) {
 		return relay.SwarmResponse{OK: true, Text: r.Tool + " accepted"}
 	})
 	defer release()
-	got := callSwarmBroker(context.Background(), path, relay.SwarmRequest{Tool: "agents"})
+	got := callSwarmBroker(context.Background(), path, relay.SwarmRequest{Tool: "agents", Arguments: []byte(`{}`)})
 	if !got.OK || got.Text != "agents accepted" {
 		t.Fatalf("response: %v", got)
 	}
 	cancel()
-	if got := callSwarmBroker(context.Background(), path, relay.SwarmRequest{Tool: "agents"}); got.OK {
+	if got := callSwarmBroker(context.Background(), path, relay.SwarmRequest{Tool: "agents", Arguments: []byte(`{}`)}); got.OK {
 		t.Fatal("stale connection used")
 	}
 	c, err := net.Dial("unix", path)

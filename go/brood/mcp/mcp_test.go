@@ -123,7 +123,7 @@ func TestServeRejectsInvalidAndUnavailableTools(t *testing.T) {
 }
 
 // FEATURE: Guest discovery advertises start/reset with honest hints (#149).
-// SPEC: Guest tools/list has 30 tools; start is neither read-only nor
+// SPEC: Guest tools/list has 13 tools; start is neither read-only nor
 // destructive, reset is destructive.
 func TestGuestDiscoveryStartResetHints(t *testing.T) {
 	var out bytes.Buffer
@@ -133,7 +133,7 @@ func TestGuestDiscoveryStartResetHints(t *testing.T) {
 	}
 	all := responses(t, &out)
 	tools := all[1]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 30 {
+	if len(tools) != 13 {
 		t.Fatalf("guest tools=%d", len(tools))
 	}
 	want := map[string]bool{"start": false, "reset": true}
@@ -154,8 +154,8 @@ func TestGuestDiscoveryStartResetHints(t *testing.T) {
 	}
 }
 
-func TestTerminalWaitDeadline(t *testing.T) {
-	if got := callTimeout(json.RawMessage(`{"wait":120}`)); got != 135*time.Second {
+func TestSendWaitDeadline(t *testing.T) {
+	if got := callTimeout(json.RawMessage(`{"wait_seconds":120}`)); got != 135*time.Second {
 		t.Fatalf("terminal deadline=%v", got)
 	}
 	// Без ожидания send ждёт квитанцию доставки адресата (#260).

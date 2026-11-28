@@ -26,15 +26,14 @@ import (
 	"brood.dev/go/brood/command"
 )
 
-// worker2Refusal — причина отказа update актору, чей runtime старше #133.
-const worker2Refusal = `update refused: actor "worker2" did not report its current guest release (its guest runtime predates guest_release), and update does not restart a container whose release it cannot check; a guest runtime older than #133 cannot report it: a one-time stop and start installs one that can, but only in a container created from a template with the bootstrap of #184; a container from an earlier template must not be stopped or restarted after a deploy that changed the guest artifacts (docs/PROXMOX.md)`
+const worker2Refusal = `agent "worker2" is already restarting; wait for the current operation to finish`
 
-// refusedUpdate выполняет update worker2 у сервера, который отвечает status,
+// refusedRestart выполняет restart worker2 у сервера, который отвечает status,
 // заголовком исхода header и телом body.
-func refusedUpdate(t *testing.T, status int, header, body string) error {
+func refusedRestart(t *testing.T, status int, header, body string) error {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/commands/update" {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/commands/restart" {
 			t.Errorf("request %s %s", r.Method, r.URL.Path)
 		}
 		if header != "" {
@@ -49,7 +48,7 @@ func refusedUpdate(t *testing.T, status int, header, body string) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = (CommandExecutor{Client: c, SwarmID: "s1"}).Execute(context.Background(), command.Invocation{Name: "update", Arguments: json.RawMessage(`{"name":"worker2"}`)})
+	_, err = (CommandExecutor{Client: c, SwarmID: "s1"}).Execute(context.Background(), command.Invocation{Name: "restart", Arguments: json.RawMessage(`{"name":"worker2"}`)})
 	if err == nil {
 		t.Fatal("refused command reported success")
 	}
@@ -67,8 +66,8 @@ func refusalBody(t *testing.T, fields map[string]any) string {
 
 func TestCommandRefusalShowsReason(t *testing.T) {
 	body := refusalBody(t, map[string]any{"detail": "synthetic-detail synthetic-password", "reason": worker2Refusal, "trace": "synthetic-trace"})
-	err := refusedUpdate(t, http.StatusConflict, "", body)
-	want := "POST /api/commands/update: server error (status 409): Conflict: " + worker2Refusal
+	err := refusedRestart(t, http.StatusConflict, "", body)
+	want := "POST /api/commands/restart: server error (status 409): Conflict: " + worker2Refusal
 	if err.Error() != want {
 		t.Fatalf("error %q\nwant %q", err, want)
 	}
@@ -81,8 +80,8 @@ func TestCommandRefusalKeepsUnconfirmedWarning(t *testing.T) {
 	for _, header := range []string{"unconfirmed", "unknown"} {
 		t.Run(header, func(t *testing.T) {
 			body := refusalBody(t, map[string]any{"detail": "synthetic-detail", "reason": "workspace operation is held"})
-			err := refusedUpdate(t, http.StatusConflict, header, body)
-			want := "command outcome is unconfirmed; check before retrying: POST /api/commands/update: server error (status 409): Conflict: workspace operation is held"
+			err := refusedRestart(t, http.StatusConflict, header, body)
+			want := "command outcome is unconfirmed; check before retrying: POST /api/commands/restart: server error (status 409): Conflict: workspace operation is held"
 			if err.Error() != want {
 				t.Fatalf("error %q\nwant %q", err, want)
 			}
@@ -94,8 +93,8 @@ func TestCommandRefusalKeepsUnconfirmedWarning(t *testing.T) {
 // detail; ошибка та же, что прежде, при любом статусе.
 func TestCommandErrorWithoutReasonIsUnchanged(t *testing.T) {
 	for _, status := range []int{http.StatusConflict, http.StatusNotFound, http.StatusForbidden, http.StatusInternalServerError} {
-		err := refusedUpdate(t, status, "", `{"detail":"conflict: update refused: actor \"worker2\" synthetic-detail"}`)
-		want := fmt.Sprintf("POST /api/commands/update: server error (status %d): %s", status, http.StatusText(status))
+		err := refusedRestart(t, status, "", `{"detail":"conflict: restart refused: actor \"worker2\" synthetic-detail"}`)
+		want := fmt.Sprintf("POST /api/commands/restart: server error (status %d): %s", status, http.StatusText(status))
 		if err.Error() != want {
 			t.Fatalf("status %d: error %q, want %q", status, err, want)
 		}
@@ -104,7 +103,7 @@ func TestCommandErrorWithoutReasonIsUnchanged(t *testing.T) {
 
 func TestCommandRefusalRejectsUnsafeReason(t *testing.T) {
 	longest := strings.Repeat("r", 1024)
-	if err := refusedUpdate(t, http.StatusConflict, "", refusalBody(t, map[string]any{"reason": longest})); !strings.HasSuffix(err.Error(), ": Conflict: "+longest) {
+	if err := refusedRestart(t, http.StatusConflict, "", refusalBody(t, map[string]any{"reason": longest})); !strings.HasSuffix(err.Error(), ": Conflict: "+longest) {
 		t.Fatalf("reason of 1024 bytes dropped: %v", err)
 	}
 	for name, body := range map[string]string{
@@ -124,8 +123,8 @@ func TestCommandRefusalRejectsUnsafeReason(t *testing.T) {
 		"duplicate trailer": `{"reason":"refused"} {"reason":"synthetic-second"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := refusedUpdate(t, http.StatusConflict, "", body)
-			if err.Error() != "POST /api/commands/update: server error (status 409): Conflict" {
+			err := refusedRestart(t, http.StatusConflict, "", body)
+			if err.Error() != "POST /api/commands/restart: server error (status 409): Conflict" {
 				t.Fatalf("unsafe reason shown: %q", err)
 			}
 		})
@@ -142,8 +141,8 @@ func TestCommandRefusalScope(t *testing.T) {
 	}{
 		{http.MethodPost, "/api/projects", http.StatusConflict, nil},
 		{http.MethodPost, "/api/projects/example/secrets/vars", http.StatusConflict, nil},
-		{http.MethodGet, "/api/commands/update", http.StatusConflict, nil},
-		{http.MethodPost, "/api/commands/update", http.StatusUnauthorized, ErrSessionExpired},
+		{http.MethodGet, "/api/commands/restart", http.StatusConflict, nil},
+		{http.MethodPost, "/api/commands/restart", http.StatusUnauthorized, ErrSessionExpired},
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

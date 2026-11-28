@@ -71,7 +71,7 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 			}
 		}
 	default:
-		return fmt.Errorf("%w: found version %d, want %d; there are no migrations, recreate the database",
+		return fmt.Errorf("%w: found version %d, want %d; database unchanged; use a release compatible with this schema",
 			errIncompatibleSchema, version, want)
 	}
 	if err := tx.Commit(); err != nil {

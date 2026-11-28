@@ -86,17 +86,6 @@ func cmdServe(args []string, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	// Временный режим выкладки (BROOD_DEPLOY_MODE=fixture): новая база на релиз.
-	if generation := get("BROOD_DB_RESET"); generation != "" {
-		reset, err := resetDatabase(ctx, cfg.DBPath, generation, get("BROOD_FIXTURE_FILE"))
-		if err != nil {
-			fmt.Fprintf(stderr, "brood serve: database reset: %s\n", err)
-			return 1
-		}
-		if reset {
-			fmt.Fprintf(stderr, "brood serve: database recreated for %s\n", generation)
-		}
-	}
 	if err := server.Serve(ctx, cfg); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(stderr, "brood serve: %s\n", err)
 		return 1

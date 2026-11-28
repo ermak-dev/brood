@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ func TestExchangeFramedRequest(t *testing.T) {
 	}()
 	result, err := exchange(context.Background(), client, command.Invocation{Name: "send", Arguments: json.RawMessage(`{"to":"peer","message":"hello","wait_seconds":2}`)})
 	request := <-done
-	if err != nil || result.Outcome != "accepted" || request["tool"] != "send" || request["arguments"] != nil || request["to"] != "peer" {
+	if err != nil || result.Outcome != "accepted" || request["tool"] != "send" || request["to"] != nil || !reflect.DeepEqual(request["arguments"], map[string]any{"to": "peer", "message": "hello", "wait_seconds": float64(2)}) {
 		t.Fatalf("request=%v result=%+v err=%v", request, result, err)
 	}
 }

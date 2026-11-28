@@ -22,7 +22,7 @@ class FrontendTests(unittest.TestCase):
         project = json.loads(package.read_text())
         self.assertIn("react", project["dependencies"])
         self.assertEqual(project["packageManager"], "bun@1.3.14")
-        for path in ("src/features/providers", "src/features/authFiles", "src/features/substrate",
+        for path in ("src/features/providers", "src/features/authFiles", "src/features/brood/AgentsPage.tsx",
                      "src/router/MainRoutes.tsx", "AGENTS.md", "bun.lock"):
             with self.subTest(path=path):
                 self.assertTrue((package.parent / path).exists())

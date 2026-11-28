@@ -105,6 +105,7 @@ class StartFailureTests(unittest.TestCase):
         self.labels = list(ISSUE["labels"])
         self.notes = []
         self.out = io.StringIO()
+        self.enterContext(mock.patch.object(gitlab, "origin", return_value="https://git.example/group/project.git"))
         self.enterContext(contextlib.redirect_stdout(self.out))
         self.enterContext(mock.patch.object(gitlab, "require_local_project",
                                            return_value=str(self.root)))

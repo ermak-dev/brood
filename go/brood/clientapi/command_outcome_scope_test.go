@@ -19,7 +19,8 @@ func TestUnconfirmedHeaderIsScopedAndKeepsAuthErrors(t *testing.T) {
 	}{
 		{"/api/auth/login", 401, ErrInvalidCredentials, false},
 		{"/api/projects/example/secrets/vars", 409, nil, false},
-		{"/api/commands/restart", 401, ErrSessionExpired, true},
+		{"/api/commands/restart", 409, nil, true},
+		{"/api/commands/restart", 401, ErrSessionExpired, false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

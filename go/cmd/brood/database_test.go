@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"brood.dev/go/brood/store"
 )
 
 // FEATURE: Internal database CLI helpers operate without server configuration.
@@ -105,30 +108,41 @@ INSERT INTO users VALUES ('private-synthetic-user', 'private-synthetic-hash', 1,
 				t.Fatalf("verify %v: %v, %s, %s", args, err, out, stderr)
 			}
 		}
+		snapshot := filepath.Join(t.TempDir(), "wrong-version.sqlite")
+		if _, stderr, err := invoke("snapshot", "--path", path, "--output", snapshot); err != nil {
+			t.Fatalf("snapshot: %v, %s", err, stderr)
+		}
+		before, err := os.ReadFile(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := sha256.Sum256(before)
+		out, stderr, err := invoke("verify", "--path", snapshot, "--sha256", hex.EncodeToString(digest[:]))
+		if err == nil || out != "" || !strings.Contains(stderr, "incompatible database schema") {
+			t.Fatalf("incompatible version: %v, %s, %s", err, out, stderr)
+		}
+		if after, err := os.ReadFile(snapshot); err != nil || !bytes.Equal(before, after) {
+			t.Fatalf("refusal changed the snapshot: %v", err)
+		}
 	})
-	t.Run("verify migration", func(t *testing.T) {
-		// Schema gate with migrations (#274): a snapshot of the frozen schema 26
-		// database passes, and the JSON the deploy gate parses names the
-		// snapshot version and the version the release migrates it to.
-		fixture, err := os.ReadFile(filepath.Join("..", "..", "brood", "store", "testdata", "schema-26.sql"))
+	t.Run("verify current schema", func(t *testing.T) {
+		source := filepath.Join(t.TempDir(), "current.sqlite")
+		current, err := store.Open(context.Background(), source)
 		if err != nil {
 			t.Fatal(err)
 		}
-		source := filepath.Join(t.TempDir(), "v26.sqlite")
-		older, err := sql.Open("sqlite", "file:"+url.PathEscape(source)+"?_pragma=journal_mode(WAL)")
-		if err != nil {
+		if err := current.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := older.Exec(string(fixture)); err != nil {
-			t.Fatal(err)
-		}
-		older.Close()
 		output := filepath.Join(t.TempDir(), "snapshot.sqlite")
 		out, stderr, err := invoke("snapshot", "--path", source, "--output", output)
 		if err != nil || stderr != "" {
 			t.Fatalf("snapshot: %v, %s", err, stderr)
 		}
-		var snapshot struct{ SHA256 string }
+		var snapshot struct {
+			SHA256  string
+			Version int `json:"schema_version"`
+		}
 		if err := json.Unmarshal([]byte(out), &snapshot); err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +159,7 @@ INSERT INTO users VALUES ('private-synthetic-user', 'private-synthetic-hash', 1,
 			t.Fatal(err)
 		}
 		target, _ := got["target_version"].(float64)
-		if len(got) != 3 || got["schema_version"] != float64(26) || target <= 26 || got["verified"] != true {
+		if len(got) != 3 || got["schema_version"] != target || target != float64(snapshot.Version) || target <= 0 || got["verified"] != true {
 			t.Fatalf("JSON = %s", out)
 		}
 		if after, err := os.ReadFile(output); err != nil || !bytes.Equal(after, before) {

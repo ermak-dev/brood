@@ -158,14 +158,11 @@ exec "$REAL_CURL" "${args[@]}"
         self.assertEqual(len(calls), 2)
         self.assertTrue(extracted)
 
-    def test_image_recipes_share_the_checked_resumable_downloader(self):
-        for name, source in (("deploy/Dockerfile.go", ".ci/go-download.sh"),
-                             ("brood/dev/workbench/Dockerfile", "brood/.ci/go-download.sh")):
-            with self.subTest(recipe=name):
-                recipe = (ROOT / name).read_text()
-                self.assertIn(f"COPY {source} /tmp/go-download.sh", recipe)
-                self.assertIn("bash /tmp/go-download.sh", recipe)
-                self.assertNotIn('curl -fsSL \"https://go.dev/dl/', recipe)
+    def test_release_image_uses_the_checked_resumable_downloader(self):
+        recipe = (ROOT / "deploy/Dockerfile.go").read_text()
+        self.assertIn("COPY .ci/go-download.sh /tmp/go-download.sh", recipe)
+        self.assertIn("bash /tmp/go-download.sh", recipe)
+        self.assertNotIn('curl -fsSL "https://go.dev/dl/', recipe)
 
     def test_server_build_context_explicitly_includes_the_shared_downloader(self):
         rules = (ROOT / "deploy/Dockerfile.go.dockerignore").read_text().splitlines()

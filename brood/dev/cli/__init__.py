@@ -5,6 +5,7 @@
   brood dev ci     pipelines, job logs, lint and runners: GitLab CI from the terminal
   brood dev mr     project merge requests: read or explicitly squash merge through GitLab
   brood dev test   run Python unittest tests without a server runtime
+  brood dev web    build and verify the React panel embedded in the Go server
 
 The tracker's coordinates come from the git origin of the brood working copy,
 the credentials from its .env (GITLAB_TOKEN).

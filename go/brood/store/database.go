@@ -176,7 +176,7 @@ func validateDatabaseSnapshot(ctx context.Context, path string) (DatabaseMetadat
 
 // DatabaseVerification is the deployment-safe result of a schema check.
 // SchemaVersion is the version of the verified snapshot, TargetVersion the
-// version this binary's Open brings it to; they differ when Open migrates.
+// version required by this binary. Verification currently requires an exact match.
 type DatabaseVerification struct {
 	SchemaVersion int64 `json:"schema_version"`
 	TargetVersion int64 `json:"target_version"`
@@ -189,9 +189,8 @@ type DatabaseVerification struct {
 var maxVerifyBytes int64 = 32 << 20
 
 // VerifyDatabaseSchema proves that the snapshot at path has SHA-256 wantSHA256
-// and that this binary's Open would accept exactly those bytes: the same
-// migration chain and module checks as initializeSchema. An older version is
-// migrated in memory, so a refused migration is refused here, before a rollout.
+// and checks its schema version and registered modules against this binary.
+// Older and newer versions are rejected without changing the snapshot.
 // The file is opened once without following symlinks, read into memory and
 // hashed; SQLite then opens that same buffer as an in-memory database. The path
 // is never given to SQLite, so a file replaced after the read, or unexpected

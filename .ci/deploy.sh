@@ -80,12 +80,10 @@ chmod 0600 "$key"
 # Секреты не входят ни в контекст сборки, ни в артефакты GitLab.
 install -d -m 0700 "$stage/secrets"
 install -m 0600 "$BROOD_DEPLOY_ENV" "$stage/.env"
+# Уже установленная команда читает последнее значение; старый CI-файл может задавать fixture.
+printf '\nBROOD_DEPLOY_MODE=existing\n' >> "$stage/.env"
 install -m 0600 "$BROOD_DEPLOY_TLS_CERT" "$stage/secrets/tls.crt"
 install -m 0600 "$BROOD_DEPLOY_TLS_KEY" "$stage/secrets/tls.key"
-# Фикстура установки для BROOD_DEPLOY_MODE=fixture: администратор и его Telegram.
-if [[ -n ${BROOD_DEPLOY_FIXTURE:-} ]]; then
-    install -m 0600 "$BROOD_DEPLOY_FIXTURE" "$stage/secrets/fixture.json"
-fi
 
 # -F /dev/null: настройки ssh пользователя раннера сюда не доезжают.
 tar -c -C "$stage" .env bin secrets | ssh -F /dev/null -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \

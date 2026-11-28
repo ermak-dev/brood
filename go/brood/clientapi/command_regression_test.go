@@ -21,9 +21,7 @@ import (
 // STATUS: FIXED
 func TestCommandExecutorGlobalScope(t *testing.T) {
 	for _, tc := range []struct{ name, args string }{
-		{"project_add", `{"name":"example"}`}, {"project_limit", `{"name":"example"}`},
-		{"node", `{}`}, {"node_drain", `{"name":"worker"}`}, {"node_up", `{"name":"worker"}`},
-		{"models", `{}`}, {"profile", `{}`}, {"server_diagnose", `{}`},
+		{"pools", `{}`}, {"pool_drain", `{"name":"example"}`}, {"pool_enable", `{"name":"example"}`}, {"diagnose", `{}`}, {"server_diagnose", `{}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, scope := range []string{"", "selected-swarm"} {

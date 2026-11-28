@@ -24,7 +24,7 @@ func TestCommandErrorPreservesSafeUnconfirmedWarning(t *testing.T) {
 			}))
 			defer server.Close()
 			c, _ := New(server.URL)
-			_, err := (CommandExecutor{Client: c, SwarmID: "scope"}).Execute(context.Background(), command.Invocation{Name: "restart", Arguments: json.RawMessage(`{"name":"master","confirm":true}`)})
+			_, err := (CommandExecutor{Client: c, SwarmID: "scope"}).Execute(context.Background(), command.Invocation{Name: "restart", Arguments: json.RawMessage(`{"name":"master"}`)})
 			if err == nil {
 				t.Fatal("error status reported success")
 			}

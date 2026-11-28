@@ -31,7 +31,6 @@ import pathlib, sys, tarfile
 root = pathlib.Path(sys.argv[1])
 limits = {
     ".env": 1 << 20, "secrets/tls.crt": 1 << 20, "secrets/tls.key": 1 << 20,
-    "secrets/fixture.json": 1 << 20,
     **{f"bin/{name}": 512 << 20 for name in ("brood", "bro", "brood-guest", "claude")},
 }
 directories = {"bin", "secrets"}
@@ -64,7 +63,7 @@ try:
         padding = -member.size % block
         if stream.read(padding) != bytes(padding):
             raise ValueError
-    if set(limits) - {"secrets/fixture.json"} - seen or stream.read(block) != zero:
+    if set(limits) - seen or stream.read(block) != zero:
         raise ValueError
     while chunk := stream.read(65536):
         if chunk.strip(b"\0"):
@@ -85,10 +84,9 @@ chmod 0700 "$stage/bin/brood"
 
 # .env читает процесс Brood без прав root, не systemd и не оболочка.
 config=$(python3 -I -c '
-import os, pathlib, re, subprocess, sys
+import pathlib, re, sys
 
 state, stage = map(pathlib.Path, sys.argv[1:3])
-sha = sys.argv[3]
 
 def fail(message):
     sys.exit(f"brood-deploy: {message}; installation unchanged")
@@ -115,35 +113,16 @@ for line in text.split("\n"):
 
 host = unquote(env.get("BROOD_PUBLIC_HOST", ""))
 port = unquote(env.get("BROOD_HTTPS_PORT", ""))
-mode = unquote(env.get("BROOD_DEPLOY_MODE", "")) or "existing"
 if not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?", host):
     fail("Set BROOD_PUBLIC_HOST to the public DNS name in CI .env")
 if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
     fail("Set BROOD_HTTPS_PORT to a port from 1 to 65535 in CI .env")
-if mode not in ("existing", "fixture"):
-    fail("Set BROOD_DEPLOY_MODE to existing or fixture in CI .env")
-
-for name in ("BROOD_DB_RESET", "BROOD_FIXTURE", "BROOD_FIXTURE_FILE"):
+# Старые защищённые переменные CI не должны включить сброс при запуске службы.
+for name in ("BROOD_DEPLOY_MODE", "BROOD_DEPLOY_FIXTURE", "BROOD_DB_RESET", "BROOD_FIXTURE", "BROOD_FIXTURE_FILE"):
     env.pop(name, None)
 env.update(BROOD_ADDR=f":{port}", BROOD_DB_PATH=str(state / "brood.db"),
            BROOD_ARTIFACTS_DIR=str(state / "artifacts"),
            BROOD_TLS_CERT=str(state / "tls.crt"), BROOD_TLS_KEY=str(state / "tls.key"))
-if mode == "fixture":
-    fixture = stage / "secrets/fixture.json"
-    if not fixture.is_file():
-        fail("Fixture mode requires protected CI file BROOD_DEPLOY_FIXTURE")
-    env.update(BROOD_DB_RESET=sha, BROOD_FIXTURE_FILE=str(state / "fixture.json"))
-    # Проверяем новую конфигурацию и фикстуру в отдельной базе до записи в установку.
-    preflight = dict(env, PATH=os.environ["PATH"], HOME=str(state), LC_ALL=os.environ["LC_ALL"],
-                     BROOD_DB_PATH=str(stage / "fixture-check.db"),
-                     BROOD_TLS_CERT=str(stage / "secrets/tls.crt"),
-                     BROOD_TLS_KEY=str(stage / "secrets/tls.key"), BROOD_FIXTURE_FILE=str(fixture))
-    try:
-        with fixture.open("rb") as data:
-            subprocess.run([stage / "bin/brood", "fixture", "apply"], env=preflight, stdin=data,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        fail("Could not apply fixture to a fresh database; check fixture and CI .env")
 
 try:
     with (stage / "runtime.env").open("x", encoding="utf-8") as output:
@@ -151,9 +130,22 @@ try:
             output.write(f"{name}={value}\n")
 except OSError:
     fail("Could not prepare the runtime .env; check available disk space")
-print(host, port, mode)
-' "$state" "$stage" "$sha")
-read -r host port mode <<<"$config"
+print(host, port)
+' "$state" "$stage")
+read -r host port <<<"$config"
+
+# С работающей базы снимаем согласованный снимок вместе с WAL. Проверяем только копию.
+db="$state/brood.db"
+if [[ -e $db || -L $db ]]; then
+    snapshot="$stage/schema-check.db"
+    if ! metadata=$("$stage/bin/brood" database snapshot --path "$db" --output "$snapshot" --timeout 1m) ||
+            ! digest=$(python3 -I -c 'import json, sys; print(json.load(sys.stdin)["sha256"])' <<<"$metadata") ||
+            ! "$stage/bin/brood" database verify --path "$snapshot" --sha256 "$digest" --timeout 1m >/dev/null; then
+        fail 'Database preflight failed; installation unchanged; resolve snapshot or schema compatibility before retrying'
+    fi
+elif [[ -e $state/brood || -e $state/.env || -e $db-wal || -e $db-shm || -e $db-journal ]]; then
+    fail 'Installed database is missing; installation unchanged; restore the database before retrying'
+fi
 
 if ! {
     for name in bro brood-guest claude; do
@@ -172,7 +164,6 @@ python3 -I -c '
 import ctypes, os, pathlib, sys
 
 state, stage = map(pathlib.Path, sys.argv[1:3])
-mode = sys.argv[3]
 try:
     src, dst = stage / "artifacts", state / "artifacts"
     if os.path.lexists(dst):
@@ -186,14 +177,11 @@ try:
     for source, name in (("bin/brood", "brood"), ("secrets/tls.crt", "tls.crt"),
                          ("secrets/tls.key", "tls.key")):
         os.replace(stage / source, state / name)
-    if mode == "fixture":
-        os.replace(stage / "secrets/fixture.json", state / "fixture.json")
     os.replace(stage / "runtime.env", state / ".env")
-    if mode == "existing":
-        (state / "fixture.json").unlink(missing_ok=True)
+    (state / "fixture.json").unlink(missing_ok=True)
 except (OSError, AttributeError):
     sys.exit("brood-deploy: could not install prepared files; installation may be partially updated; check the state directory and retry")
-' "$state" "$stage" "$mode"
+' "$state" "$stage"
 rm -rf -- "$stage" || fail 'Files installed but temporary deploy files could not be removed; check the state directory and retry'
 
 if ! sudo -n -- /usr/bin/systemctl restart brood.service; then
