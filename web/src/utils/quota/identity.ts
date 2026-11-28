@@ -1,3 +1,4 @@
+import { glmQuotaId } from '@/services/brood/glmQuota';
 import type { AuthFileItem } from '@/types';
 import { normalizeRecentRequestAuthIndex } from '@/utils/recentRequests';
 import { isDevinFile, isPluginQuotaFile } from './validators';
@@ -9,6 +10,8 @@ const QUOTA_IDENTITY_SEPARATOR = '\0';
  * from one physical file, distinguished by auth_index.
  */
 export function getQuotaCacheKey(file: AuthFileItem): string {
+  const glmId = glmQuotaId(file);
+  if (glmId !== undefined) return `\0glm\0${glmId}`;
   if (!isDevinFile(file) && !isPluginQuotaFile(file)) return file.name;
   const authIndex = normalizeRecentRequestAuthIndex(file.authIndex);
   return `${file.name}${QUOTA_IDENTITY_SEPARATOR}${authIndex ?? ''}`;

@@ -10,8 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GlmQuotaCards } from './components/GlmQuotaCards';
-import { useGlmQuota } from './hooks/useGlmQuota';
+import { glmQuotaId, listGlmQuota } from '@/services/brood/glmQuota';
 import { authFilesApi } from '@/services/api';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -90,42 +89,54 @@ export function QuotaPage() {
   const sessionGeneration = useQuotaStore((state) => state.cacheGeneration);
   const [filesGeneration, setFilesGeneration] = useState<number | null>(null);
   const listRequestRef = useRef(0);
-  const loadFiles = useCallback(async () => {
-    const requestId = ++listRequestRef.current;
-    if (connectionStatus !== 'connected') {
-      setFiles([]);
-      setFilesGeneration(null);
-      setLoading(false);
-      return;
-    }
-    const isCurrent = () =>
-      requestId === listRequestRef.current &&
-      sessionGeneration === useQuotaStore.getState().cacheGeneration;
-    setLoading(true);
-    setError('');
-    try {
-      const data = await authFilesApi.list();
+  const [pendingLoad, setPendingLoad] = useState<{
+    target: 'glm' | 'page';
+    session: number;
+  } | null>(null);
+  const loadFiles = useCallback(
+    async (target: 'glm' | 'page' = 'glm') => {
+      const requestId = ++listRequestRef.current;
+      if (connectionStatus !== 'connected') {
+        setFiles([]);
+        setFilesGeneration(null);
+        setLoading(false);
+        return;
+      }
+      const isCurrent = () =>
+        requestId === listRequestRef.current &&
+        sessionGeneration === useQuotaStore.getState().cacheGeneration;
+      setLoading(true);
+      setError('');
+      const [auth, glm] = await Promise.allSettled([
+        authFilesApi.list(),
+        isAdmin ? listGlmQuota() : Promise.resolve([]),
+      ]);
       if (!isCurrent()) return;
-      setFiles(data?.files || []);
+      setFiles([
+        ...(auth.status === 'fulfilled' ? auth.value.files : []),
+        ...(glm.status === 'fulfilled' ? glm.value : []),
+      ]);
+      setError(
+        [auth, glm]
+          .flatMap((result) =>
+            result.status === 'rejected'
+              ? [
+                  result.reason instanceof Error
+                    ? result.reason.message
+                    : t('notification.refresh_failed'),
+                ]
+              : []
+          )
+          .join('; ')
+      );
       setFilesGeneration(sessionGeneration);
-    } catch (err: unknown) {
-      if (!isCurrent()) return;
-      const message = err instanceof Error ? err.message : t('notification.refresh_failed');
-      setError(message);
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, [connectionStatus, sessionGeneration, t]);
+      setPendingLoad({ target, session: sessionGeneration });
+      setLoading(false);
+    },
+    [connectionStatus, isAdmin, sessionGeneration, t]
+  );
 
-  const {
-    result: glm,
-    loading: glmLoading,
-    refresh: refreshGlm,
-  } = useGlmQuota(isAdmin && !disableControls, sessionGeneration);
-  const refreshLists = useCallback(async () => {
-    await Promise.all([loadFiles(), refreshGlm()]);
-  }, [loadFiles, refreshGlm]);
-  useHeaderRefresh(refreshLists);
+  useHeaderRefresh(loadFiles);
 
   useEffect(() => {
     void loadFiles();
@@ -183,7 +194,11 @@ export function QuotaPage() {
   const tick = useNow(sortMode !== 'default');
   const sortNow = sortMode === 'default' ? 0 : tick;
 
-  const entries = useMemo(() => classifyQuotaFiles(files), [files]);
+  const entries = useMemo(
+    () =>
+      classifyQuotaFiles(isAdmin ? files : files.filter((file) => glmQuotaId(file) === undefined)),
+    [files, isAdmin]
+  );
   const tabCounts = useMemo(() => buildTabCounts(entries), [entries]);
   const filteredEntries = useMemo(
     () => filterEntriesBySearch(filterEntriesByTab(entries, tab), search),
@@ -264,48 +279,48 @@ export function QuotaPage() {
   const { batchLoading, loadQuota } = useQuotaBatchLoader();
   const { resettingQuotaName, refreshQuota, resetQuota } = useQuotaActions(disableControls);
 
-  const pendingRefreshRef = useRef<number | null>(null);
-  const prevLoadingRef = useRef(loading);
-
-  // 刷新全部：先重取文件列表，待其落定（loading 下降沿）再批量拉当前页额度
   const handleRefreshAll = useCallback(() => {
-    if (disableControls) return;
-    pendingRefreshRef.current = sessionGeneration;
-    void refreshLists();
-  }, [disableControls, refreshLists, sessionGeneration]);
+    if (!disableControls) void loadFiles('page');
+  }, [disableControls, loadFiles]);
 
   useEffect(() => {
-    const wasLoading = prevLoadingRef.current;
-    prevLoadingRef.current = loading;
-
-    const requestedSession = pendingRefreshRef.current;
-    if (requestedSession === null) return;
-    if (requestedSession !== sessionGeneration) {
-      pendingRefreshRef.current = null;
-      return;
-    }
-    if (loading || !wasLoading) return;
-
-    pendingRefreshRef.current = null;
     if (
-      canRefreshQuotaAfterList(
-        requestedSession,
+      !pendingLoad ||
+      batchLoading ||
+      loading ||
+      !canRefreshQuotaAfterList(
+        pendingLoad.session,
         sessionGeneration,
         filesGeneration,
-        Boolean(error),
+        false,
         disableControls
       )
-    ) {
-      void loadQuota(pageItems);
-    }
-  }, [disableControls, error, filesGeneration, loading, loadQuota, pageItems, sessionGeneration]);
+    )
+      return;
+    setPendingLoad(null);
+    void loadQuota(
+      pendingLoad.target === 'page'
+        ? pageItems
+        : entries.filter(({ file }) => glmQuotaId(file) !== undefined)
+    );
+  }, [
+    pendingLoad,
+    batchLoading,
+    loading,
+    disableControls,
+    filesGeneration,
+    sessionGeneration,
+    loadQuota,
+    pageItems,
+    entries,
+  ]);
 
   useDevinQuotaAutoLoad(
     pageItems,
     disableControls ||
       loading ||
       batchLoading ||
-      Boolean(error) ||
+      pendingLoad !== null ||
       filesGeneration !== sessionGeneration,
     loadQuota
   );
@@ -337,29 +352,14 @@ export function QuotaPage() {
   return (
     <div className={styles.page} ref={revealRef}>
       <QuotaHeader
-        totalCount={entries.length + (glm?.accounts.length ?? 0)}
-        loadedCount={loadedCount + (glm?.accounts.filter((account) => !account.error).length ?? 0)}
-        attentionCount={
-          attentionCount + (glm?.accounts.filter((account) => account.error).length ?? 0)
-        }
-        refreshing={loading || batchLoading || glmLoading}
+        totalCount={entries.length}
+        loadedCount={loadedCount}
+        attentionCount={attentionCount}
+        refreshing={loading || batchLoading}
         disableControls={disableControls}
         onRefreshAll={handleRefreshAll}
       />
 
-      {glm && (glm.error || glm.accounts.length > 0) && (
-        <section className={styles.workbench} aria-label="GLM">
-          <h2>GLM</h2>
-          {glm.error && (
-            <div className={styles.errorBanner} role="alert">
-              {glm.error}
-            </div>
-          )}
-          <div className={styles.grid}>
-            <GlmQuotaCards accounts={glm.accounts} />
-          </div>
-        </section>
-      )}
       <section className={styles.workbench}>
         {/* 提供商导航与搜索工具栏分层，避免不同控件争夺视觉焦点。 */}
         <div className={styles.tabsRow} data-reveal>
@@ -422,7 +422,7 @@ export function QuotaPage() {
               <Skeleton key={index} height={168} rounded={14} />
             ))}
           </div>
-        ) : isEmpty && tab === 'all' && !search.trim() && glm?.accounts.length ? null : isEmpty ? (
+        ) : isEmpty ? (
           <EmptyState
             title={
               search.trim()

@@ -36,10 +36,28 @@ type Bucket struct {
 	ResetTime         string  `json:"resetTime,omitempty"`
 }
 
-// Fetch reads quota once, using key only for the fixed Z.ai endpoint.
-func Fetch(ctx context.Context, key string) ([]Bucket, error) { return fetch(ctx, key, transport) }
+// Quota is a plugin quota response for one account.
+type Quota struct {
+	Subscription *Subscription `json:"subscription,omitempty"`
+	Groups       []Group       `json:"groups"`
+}
 
-func fetch(ctx context.Context, key string, rt http.RoundTripper) ([]Bucket, error) {
+// Subscription identifies the coding plan reported by Z.ai.
+type Subscription struct {
+	TierName string `json:"tierName"`
+	Plan     string `json:"plan"`
+}
+
+// Group contains the windows belonging to one quota allowance.
+type Group struct {
+	DisplayName string   `json:"displayName"`
+	Buckets     []Bucket `json:"buckets"`
+}
+
+// Fetch reads quota once, using key only for the fixed Z.ai endpoint.
+func Fetch(ctx context.Context, key string) (*Quota, error) { return fetch(ctx, key, transport) }
+
+func fetch(ctx context.Context, key string, rt http.RoundTripper) (*Quota, error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return nil, errors.New("a Z.ai API key is required to read quota")
@@ -74,6 +92,8 @@ func fetch(ctx context.Context, key string, rt http.RoundTripper) ([]Bucket, err
 	var wire struct {
 		Success *bool `json:"success"`
 		Data    struct {
+			Level  string  `json:"level"`
+			Plan   string  `json:"plan"`
 			Limits []limit `json:"limits"`
 		} `json:"data"`
 	}
@@ -89,7 +109,15 @@ func fetch(ctx context.Context, key string, rt http.RoundTripper) ([]Bucket, err
 			buckets = append(buckets, b)
 		}
 	}
-	return buckets, nil
+	quota := &Quota{Groups: []Group{{DisplayName: "GLM Coding Plan", Buckets: buckets}}}
+	level, plan := strings.TrimSpace(wire.Data.Level), strings.TrimSpace(wire.Data.Plan)
+	if plan == "" {
+		plan = level
+	}
+	if plan != "" {
+		quota.Subscription = &Subscription{TierName: level, Plan: plan}
+	}
+	return quota, nil
 }
 
 type limit struct {
