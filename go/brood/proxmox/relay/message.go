@@ -45,12 +45,17 @@ type MessageRequest struct {
 // живой сессии, нет ключа peer, helper не запустился): сообщение заведомо не
 // ушло, и повтор безопасен. Без поля (false; прежний гость его не пишет) отказ
 // означает неизвестный исход: сообщение могло дойти, повтор дал бы дубль.
+//
+// Queued (#341) — сообщение записано в inbox сессии, которая выполняет ход:
+// Claude Code не шлёт для него квитанцию, а прочитает его в конце хода. Не
+// доставлено и не потеряно; повтор дал бы дубль.
 type MessageResponse struct {
 	// Duplicate acknowledges an exact delivery already confirmed in the durable journal.
 	Duplicate bool   `json:"duplicate,omitempty"`
 	OK        bool   `json:"ok"`
 	Verdict   string `json:"verdict"`
 	NotSent   bool   `json:"notSent,omitempty"`
+	Queued    bool   `json:"queued,omitempty"`
 }
 
 // encodeMessageFrame собирает один NDJSON-кадр запроса. Предел проверяется

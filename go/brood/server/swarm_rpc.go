@@ -97,5 +97,10 @@ func (m *provider) sendFromAgent(ctx context.Context, from store.Agent, name, me
 	if err != nil {
 		return relay.SwarmResponse{Text: fmt.Sprintf("agent %q did not confirm the delivery; the message may have arrived, check before sending again", name)}
 	}
+	// queued: сессия адресата выполняет ход, сообщение стоит в её очереди и
+	// будет прочитано в конце хода (#341). Отправитель читает вердикт гостя.
+	if response.Queued {
+		return relay.SwarmResponse{Text: response.Verdict, Outcome: "queued"}
+	}
 	return relay.SwarmResponse{OK: response.OK, Text: response.Verdict}
 }

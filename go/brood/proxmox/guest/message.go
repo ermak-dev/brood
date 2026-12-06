@@ -55,7 +55,24 @@ const actorSessions = "/workspace/home/.claude/sessions"
 func ReceiveMessage(ctx context.Context, req relay.MessageRequest) relay.MessageResponse {
 	return messageReceiver{identity: messageHelperIdentity, session: liveProjectSession, token: func(socket string) (string, error) {
 		return ccmsg.PeerToken(socket, actorSessions)
-	}, exchange: ccmsg.Exchange}.receive(ctx, req)
+	}, exchange: ccmsg.Exchange, busy: sessionBusy}.receive(ctx, req)
+}
+
+// sessionBusy сообщает, занята ли живая сессия проекта так, что записанное в
+// inbox сообщение встаёт в её очередь до конца хода или до ответа на вопрос.
+// Статусы — те, что различает sessionctl; файл пишет сам Claude Code и на
+// старте хода отстаёт от хука, поэтому незнакомый или пустой статус остаётся
+// unconfirmed, а не объявляется очередью.
+func sessionBusy(ctx context.Context) bool {
+	session, err := liveProjectSession(ctx)
+	if err != nil {
+		return false
+	}
+	switch session.Status {
+	case "busy", "shell", "waiting", "requires_action":
+		return true
+	}
+	return false
 }
 
 // messageReceiver — шаги доставки helper-а по порядку. Отказ любого шага до
@@ -66,6 +83,9 @@ type messageReceiver struct {
 	session  func(context.Context) (ccmsg.Session, error)
 	token    func(socket string) (string, error)
 	exchange func(ctx context.Context, socket, token, from, body string, waitSec int, receiptWait time.Duration) (ccmsg.Delivery, error)
+	// busy перечитывает состояние сессии после ожидания квитанции: занятая
+	// сессия держит сообщение в очереди до конца хода.
+	busy func(context.Context) bool
 }
 
 func (m messageReceiver) receive(ctx context.Context, req relay.MessageRequest) relay.MessageResponse {
@@ -91,6 +111,9 @@ func (m messageReceiver) receive(ctx context.Context, req relay.MessageRequest) 
 	}
 	if result.Status == "unconfirmed" && ccmsg.TranscriptHasPeerMessage(session.ID, result.MessageID) {
 		result.Status = "delivered"
+	}
+	if result.Status == "unconfirmed" && m.busy != nil && m.busy(ctx) {
+		result.Queued = true
 	}
 	return deliveryResponse(result, req.WaitSec)
 }
@@ -129,10 +152,17 @@ func liveProjectSession(ctx context.Context) (ccmsg.Session, error) {
 	})
 }
 
+// deliveryResponse — вердикт доставки. delivered — сессия приняла сообщение
+// (квитанция или запись transcript). queued — сообщение записано в inbox
+// сессии, которая ещё выполняет ход: Claude Code прочитает его в конце хода и
+// квитанции не пришлёт; повторять нельзя, будет дубль. Прочее — как прежде.
 func deliveryResponse(result ccmsg.Delivery, waitSec int) relay.MessageResponse {
 	verdict := result.Status
 	if verdict == "unconfirmed" {
 		verdict = "submitted; delivery unconfirmed"
+	}
+	if result.Queued {
+		verdict = "queued behind the running turn; the session reads it when the turn ends, do not send it again"
 	}
 	if waitSec > 0 && (result.Status == "unconfirmed" || result.Status == "delivered") {
 		if result.Idle {
@@ -141,7 +171,7 @@ func deliveryResponse(result ccmsg.Delivery, waitSec int) relay.MessageResponse 
 			verdict += "; idle not confirmed"
 		}
 	}
-	return relay.MessageResponse{OK: result.Status == "delivered", Verdict: verdict}
+	return relay.MessageResponse{OK: result.Status == "delivered", Verdict: verdict, Queued: result.Queued}
 }
 
 type boundedMessageOutput struct{ bytes.Buffer }

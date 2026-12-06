@@ -122,6 +122,11 @@ func (s *Server) deliverToActor(ctx context.Context, swarmID string, resolve fun
 	if err != nil {
 		return command.Result{Outcome: "unconfirmed"}, true, errDeliveryUnconfirmed
 	}
+	// queued: сообщение в очереди занятой сессии, вердикт гостя объясняет
+	// исход (#341). Не отказ: отправитель читает текст и не повторяет.
+	if response.Queued {
+		return command.Result{Text: response.Verdict, Outcome: "queued"}, true, nil
+	}
 	outcome := "completed"
 	if !response.OK {
 		outcome = "unconfirmed"
