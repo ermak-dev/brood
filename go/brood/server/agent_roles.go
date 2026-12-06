@@ -156,7 +156,7 @@ func (s *Server) saveAgentRole(ctx context.Context, w http.ResponseWriter, r *ht
 		writeDetail(w, 409, "Choose a different role name; nothing changed")
 	case errors.Is(err, store.ErrInvalidAgentRole):
 		writeDetail(w, 400, err.Error()+"; nothing changed")
-	case errors.Is(err, store.ErrAgentRoleDefault), errors.Is(err, store.ErrAgentRoleInUse), errors.Is(err, store.ErrAgentRoleDelegation):
+	case errors.Is(err, store.ErrAgentRoleDefault), errors.Is(err, store.ErrAgentRoleInUse):
 		writeDetail(w, 409, err.Error()+"; nothing changed")
 	case err != nil:
 		apiError(w, r, err)
@@ -201,11 +201,9 @@ func (m *provider) guestToolList(ctx context.Context, from store.Agent) relay.Sw
 	if err != nil {
 		return relay.SwarmResponse{Text: "Agent role unavailable; retry"}
 	}
-	delegated := from.DelegatorID != ""
-	if delegated {
-		u, err := m.server.store.GetUser(ctx, from.DelegatorID)
-		delegated = err == nil && !u.Disabled && u.IsAdmin && m.server.authorizeSwarmManagerIntent(ctx, u.ID, from.SwarmID) == nil
-	}
+	// Инструменты управления показываются, когда агент может их применить:
+	// делегатор активен и управляет роем. Сама проверка — authorizeMaster.
+	manages := m.authorizeMaster(ctx, from) == nil
 	tools := []string{}
 	for _, spec := range command.Specs() {
 		if !spec.Guest {
@@ -220,7 +218,7 @@ func (m *provider) guestToolList(ctx context.Context, from store.Agent) relay.Sw
 		case "agents", "diagnose", "artifact_publish", "artifact_get":
 			enabled = slices.Contains(role.Permissions, spec.ToolName)
 		case "add", "start", "stop", "restart", "slash", "reset", "rm":
-			enabled = delegated && slices.Contains(role.Permissions, spec.ToolName)
+			enabled = manages && slices.Contains(role.Permissions, spec.ToolName)
 		}
 		if enabled {
 			tools = append(tools, spec.ToolName)

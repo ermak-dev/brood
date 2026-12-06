@@ -75,9 +75,11 @@ type Pool struct {
 // Error must be a sanitized public diagnostic; never pass raw provider responses.
 // It may begin with an unsent mark (Unsent); callers show Diagnostic.
 // OperationID is caller-generated and must be fresh for each new intent.
-// Role is the ID of the assigned global role. DelegatorID records human
-// approval independently of current role permissions. ParentUID records the
-// creating agent. These bindings are immutable.
+// Role is the ID of the assigned global role. DelegatorID is the user whose
+// rights the agent exercises when it manages the swarm: the operator that
+// created it, or the operator in whose name the master added it. Any active
+// user qualifies; administrator status is not required (#342).
+// ParentUID records the creating agent. These bindings are immutable.
 // Origin is the canonical Git origin to clone, or empty for an empty
 // workspace. It is immutable; its access mode is recomputed from current policy.
 // Stage is create, start, stop, delete, or done. It fences task callbacks
@@ -338,19 +340,17 @@ func (s *Store) ReserveAgent(ctx context.Context, a Agent) (Agent, error) {
 		if err != nil {
 			return err
 		}
-		if a.ParentUID != "" && (!role.Default || a.DelegatorID != "") {
-			return fmt.Errorf("%w: an agent can create children only with the default role and no human delegation", ErrInvalidAgentRole)
-		}
-		if role.RequiresDelegation() && a.DelegatorID == "" {
-			return fmt.Errorf("%w: ask an administrator to assign %q", ErrAgentRoleDelegation, role.Name)
-		}
+		// Роль ребёнку выбирает добавивший его агент или человек, любая: мастер
+		// имеет право завести себе ещё одного мастера (#342). Делегатор —
+		// пользователь, от чьего имени агент действует; пустым он бывает только
+		// у агентов старой базы.
 		if a.DelegatorID != "" {
 			delegator, err := s.GetUser(ctx, a.DelegatorID)
-			if err != nil && !errors.Is(err, ErrNotFound) {
-				return err
+			if err != nil {
+				return fmt.Errorf("%w: the operator who created this agent is gone; ask an administrator to recreate the agent", ErrNotFound)
 			}
-			if err != nil || delegator.Disabled || !delegator.IsAdmin {
-				return fmt.Errorf("%w: ask an active administrator to assign %q", ErrAgentRoleDelegation, role.Name)
+			if delegator.Disabled {
+				return fmt.Errorf("the operator who created this agent is disabled; ask an administrator to recreate the agent")
 			}
 		}
 		a.Role = role.ID

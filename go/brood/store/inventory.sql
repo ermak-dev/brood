@@ -42,8 +42,7 @@ CREATE TABLE agents (
     delegator_id TEXT NOT NULL,
     parent_uid TEXT NOT NULL,
     origin TEXT NOT NULL,
-    live_role_id TEXT GENERATED ALWAYS AS (CASE WHEN phase <> 'deleted' THEN role END) VIRTUAL REFERENCES agent_roles(id),
-    CHECK (parent_uid = '' OR delegator_id = '')
+    live_role_id TEXT GENERATED ALWAYS AS (CASE WHEN phase <> 'deleted' THEN role END) VIRTUAL REFERENCES agent_roles(id)
 );
 CREATE TABLE managed_connections (
     uid TEXT PRIMARY KEY,
