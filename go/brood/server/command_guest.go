@@ -12,7 +12,7 @@ import (
 func commandSwarmResponse(result command.Result) relay.SwarmResponse {
 	ok := true
 	switch result.Outcome {
-	case "unconfirmed", "unknown", "failed", "refused", "unsupported":
+	case "unconfirmed", "unknown", "failed", "refused", "unsupported", "queued":
 		ok = false
 	}
 	if result.Text == "" {

@@ -302,6 +302,10 @@ func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user s
 	switch {
 	case err == nil && result.Outcome == "completed":
 		return telegramResponse{}, false
+	case err == nil && result.Outcome == "queued":
+		// Сессия занята: сообщение стоит в её очереди и будет прочитано в
+		// конце хода. Оператору не нужно проверять и нельзя повторять.
+		return telegramResponse{text: fmt.Sprintf("%s is busy; the message is queued and will be read when the current turn ends. Do not send it again.", target.path)}, false
 	case sent:
 		return telegramResponse{text: fmt.Sprintf("Delivery to %s is unconfirmed. Check before sending again.", target.path)}, false
 	case errors.Is(err, errRecipientOffline), errors.Is(err, app.ErrNotFound), errors.Is(err, app.ErrNotAllowed):

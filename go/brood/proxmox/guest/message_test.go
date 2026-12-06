@@ -29,19 +29,22 @@ func TestDeliveryVerdictsNeverInferDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		status  string
 		idle    bool
+		queued  bool
 		wait    int
 		ok      bool
 		verdict string
 	}{
-		{"unconfirmed", false, 0, false, "submitted; delivery unconfirmed"},
-		{"unconfirmed", true, 1, false, "submitted; delivery unconfirmed; idle confirmed"},
-		{"delivered", false, 0, true, "delivered"},
-		{"delivered", false, 1, true, "delivered; idle not confirmed"},
-		{"held", false, 1, false, "held"},
-		{"denied", false, 0, false, "denied"},
+		{"unconfirmed", false, false, 0, false, "submitted; delivery unconfirmed"},
+		{"unconfirmed", true, false, 1, false, "submitted; delivery unconfirmed; idle confirmed"},
+		{"delivered", false, false, 0, true, "delivered"},
+		{"delivered", false, false, 1, true, "delivered; idle not confirmed"},
+		{"held", false, false, 1, false, "held"},
+		{"denied", false, false, 0, false, "denied"},
+		{"unconfirmed", false, true, 0, false, "queued behind the running turn; the session reads it when the turn ends, do not send it again"},
+		{"unconfirmed", true, true, 1, false, "queued behind the running turn; the session reads it when the turn ends, do not send it again; idle confirmed"},
 	} {
-		got := deliveryResponse(ccmsg.Delivery{Status: tc.status, Idle: tc.idle}, tc.wait)
-		if got.OK != tc.ok || got.Verdict != tc.verdict {
+		got := deliveryResponse(ccmsg.Delivery{Status: tc.status, Idle: tc.idle, Queued: tc.queued}, tc.wait)
+		if got.OK != tc.ok || got.Verdict != tc.verdict || got.Queued != tc.queued {
 			t.Fatalf("%#v: %#v", tc, got)
 		}
 	}
@@ -100,13 +103,17 @@ func TestDeliverMessageRequiresRoot(t *testing.T) {
 // (личность, нет единственной живой сессии, нет ключа peer, Exchange отказал
 // до записи) помечен NotSent: сервер повторит доставку (#244). Ошибка
 // Exchange после записи и неподтверждённая запись — неизвестный исход без
-// NotSent. Шаги после отказа не выполняются.
+// NotSent. Шаги после отказа не выполняются. Неподтверждённая запись в
+// занятую сессию — queued (#341): Claude Code читает её в конце хода, квитанции
+// не шлёт; в свободную сессию — по-прежнему unconfirmed. delivered и отказы
+// состояние сессии не спрашивают.
 func TestReceiveMessageClassifiesRefusals(t *testing.T) {
 	session := ccmsg.Session{SocketPath: "/workspace/home/.claude/sessions/42.sock"}
 	type step struct {
 		identity, session, token error
 		exchange                 ccmsg.Delivery
 		exchangeErr              error
+		busy                     bool
 	}
 	for _, tc := range []struct {
 		name    string
@@ -114,16 +121,18 @@ func TestReceiveMessageClassifiesRefusals(t *testing.T) {
 		calls   string
 		ok      bool
 		notSent bool
+		queued  bool
 		verdict string
 	}{
-		{"identity", step{identity: errors.New("message helper has unexpected supplementary groups")}, "i", false, true, "message helper has unexpected supplementary groups"},
-		{"no live session", step{session: errors.New("no live session")}, "is", false, true, "no unique live Claude session for this project"},
-		{"no peer key", step{token: errors.New("missing key")}, "ist", false, true, "Claude session peer key unavailable"},
-		{"exchange before the write", step{exchangeErr: fmt.Errorf("session inbox unavailable: %w", ccmsg.ErrNotSent)}, "iste", false, true, "Claude session message was not sent"},
-		{"exchange after the write", step{exchangeErr: context.DeadlineExceeded}, "iste", false, false, "Claude session message exchange failed"},
-		{"unconfirmed", step{exchange: ccmsg.Delivery{Status: "unconfirmed"}}, "iste", false, false, "submitted; delivery unconfirmed"},
-		{"held", step{exchange: ccmsg.Delivery{Status: "held"}}, "iste", false, false, "held"},
-		{"delivered", step{exchange: ccmsg.Delivery{Status: "delivered"}}, "iste", true, false, "delivered"},
+		{"identity", step{identity: errors.New("message helper has unexpected supplementary groups")}, "i", false, true, false, "message helper has unexpected supplementary groups"},
+		{"no live session", step{session: errors.New("no live session")}, "is", false, true, false, "no unique live Claude session for this project"},
+		{"no peer key", step{token: errors.New("missing key")}, "ist", false, true, false, "Claude session peer key unavailable"},
+		{"exchange before the write", step{exchangeErr: fmt.Errorf("session inbox unavailable: %w", ccmsg.ErrNotSent)}, "iste", false, true, false, "Claude session message was not sent"},
+		{"exchange after the write", step{exchangeErr: context.DeadlineExceeded}, "iste", false, false, false, "Claude session message exchange failed"},
+		{"unconfirmed", step{exchange: ccmsg.Delivery{Status: "unconfirmed"}}, "isteb", false, false, false, "submitted; delivery unconfirmed"},
+		{"queued behind a running turn", step{exchange: ccmsg.Delivery{Status: "unconfirmed"}, busy: true}, "isteb", false, false, true, "queued behind the running turn; the session reads it when the turn ends, do not send it again"},
+		{"held", step{exchange: ccmsg.Delivery{Status: "held"}}, "iste", false, false, false, "held"},
+		{"delivered", step{exchange: ccmsg.Delivery{Status: "delivered"}}, "iste", true, false, false, "delivered"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := ""
@@ -147,9 +156,13 @@ func TestReceiveMessageClassifiesRefusals(t *testing.T) {
 					}
 					return tc.step.exchange, tc.step.exchangeErr
 				},
+				busy: func(context.Context) bool {
+					calls += "b"
+					return tc.step.busy
+				},
 			}
 			got := r.receive(context.Background(), relay.MessageRequest{To: "worker", From: "swarm:s1", Body: "Step 1"})
-			if calls != tc.calls || got.OK != tc.ok || got.NotSent != tc.notSent || got.Verdict != tc.verdict {
+			if calls != tc.calls || got.OK != tc.ok || got.NotSent != tc.notSent || got.Queued != tc.queued || got.Verdict != tc.verdict {
 				t.Fatalf("calls %q, response %#v", calls, got)
 			}
 		})

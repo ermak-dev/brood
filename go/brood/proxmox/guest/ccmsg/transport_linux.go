@@ -41,9 +41,13 @@ const WriteTimeout = 5 * time.Second
 
 // Delivery distinguishes a written user frame from a confirmed delivery.
 // Idle only confirms the separate idle subscription, never the user message.
+// Queued means the frame was written into the inbox of a session that is
+// still running a turn: Claude Code parks it until the turn ends and sends
+// no receipt for it, so the message is neither delivered nor lost.
 type Delivery struct {
 	Status    string
 	Idle      bool
+	Queued    bool
 	MessageID string
 }
 

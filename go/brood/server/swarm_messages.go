@@ -80,7 +80,9 @@ func (m *provider) swarmMessageRouter() relay.MessageRouter {
 			if verdict == "" {
 				verdict = "recipient did not confirm delivery"
 			}
-			return relay.MessageResponse{OK: false, Verdict: verdict}
+			// queued (#341): сессия адресата занята, сообщение стоит в её
+			// очереди; признак уходит отправителю вместе с вердиктом гостя.
+			return relay.MessageResponse{OK: false, Verdict: verdict, Queued: resp.Queued}
 		}
 		return resp
 	}

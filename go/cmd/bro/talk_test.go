@@ -1,0 +1,36 @@
+package main
+
+import (
+	"errors"
+	"testing"
+
+	"brood.dev/go/brood/clientapi"
+	catalog "brood.dev/go/brood/command"
+)
+
+// delivery переводит исход send в ответ человеку. delivered — успех; queued
+// (#341) и unconfirmed — не успех, но не ошибка: текст объясняет, что дальше.
+func TestDeliveryVerdicts(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		result    catalog.Result
+		err       error
+		verdict   string
+		delivered bool
+		failure   bool
+	}{
+		{"delivered", catalog.Result{Outcome: "completed"}, nil, "delivered to worker", true, false},
+		{"queued", catalog.Result{Outcome: "queued", Text: "queued behind the running turn; the session reads it when the turn ends, do not send it again"}, nil, "queued behind the running turn; the session reads it when the turn ends, do not send it again; check with: bro tail worker", false, false},
+		{"unconfirmed", catalog.Result{Outcome: "unconfirmed"}, nil, "sent to worker; delivery not confirmed, check with: bro tail worker", false, false},
+		{"unconfirmed refusal", catalog.Result{}, &clientapi.CommandError{Unconfirmed: true}, "sent to worker; delivery not confirmed, check with: bro tail worker", false, false},
+		{"offline", catalog.Result{}, &clientapi.CommandError{Reason: "not sent: the agent is not connected; check its state with agents"}, "worker is not connected; not sent", false, false},
+		{"other failure", catalog.Result{}, errors.New("boom"), "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdict, delivered, err := delivery("worker", tc.result, tc.err)
+			if verdict != tc.verdict || delivered != tc.delivered || (err != nil) != tc.failure {
+				t.Fatalf("%q %v %v", verdict, delivered, err)
+			}
+		})
+	}
+}
