@@ -2481,7 +2481,7 @@
       "no_permissions": "No permissions granted.",
       "no_agents": "No agents use this role.",
       "empty": "No agent roles are available.",
-      "default_permissions_hint": "The default role cannot grant permissions that require administrator approval.",
+      "default_permissions_hint": "The default role cannot grant permissions to manage agents.",
       "cannot_delete_default": "The default role cannot be deleted.",
       "cannot_delete_assigned": "Remove the agents assigned to this role before deleting it.",
       "tail_scope_hint": "Choose one session output scope.",

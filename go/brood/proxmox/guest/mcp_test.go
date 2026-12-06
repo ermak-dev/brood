@@ -68,7 +68,7 @@ func TestMCPToolsUseOnlySwarmBroker(t *testing.T) {
 	}
 	schema := add["inputSchema"].(map[string]any)
 	properties := schema["properties"].(map[string]any)
-	if len(properties) != 2 || properties["name"] == nil || properties["origin"] == nil || len(schema["required"].([]any)) != 1 || schema["required"].([]any)[0] != "name" || add["annotations"].(map[string]any)["readOnlyHint"] != false {
+	if len(properties) != 3 || properties["name"] == nil || properties["origin"] == nil || properties["role"] == nil || len(schema["required"].([]any)) != 1 || schema["required"].([]any)[0] != "name" || add["annotations"].(map[string]any)["readOnlyHint"] != false {
 		t.Fatalf("add schema: %v", add)
 	}
 	if calls[1].Tool != "send" || !strings.Contains(string(calls[1].Arguments), `"to":"peer"`) || !strings.Contains(string(calls[1].Arguments), `"wait_seconds":2`) || calls[2].Tool != "agents" {
@@ -94,7 +94,8 @@ func TestMCPAddContract(t *testing.T) {
 		{`{"name":"peer","generation":1}`, false},
 		{`{"name":"peer","pool":"other"}`, false},
 		{`{"name":"peer","token":"secret"}`, false},
-		{`{"name":"peer","role":"master"}`, false},
+		{`{"name":"peer","role":"master"}`, true}, // Роль называет вызывающий (#342).
+		{`{"name":"peer","roles":[]}`, false},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			input := `{"jsonrpc":"2.0","id":1,"method":"initialize"}` + "\n" +

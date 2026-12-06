@@ -41,14 +41,17 @@ func addRefusal(err error) string {
 	}
 }
 
-// authorizeMaster rechecks the durable UID/generation and its human approval.
+// authorizeMaster rechecks the durable UID/generation and the rights the agent
+// acts with: its delegator, the operator who created it or whose master added
+// it, must still be an active user who may manage the swarm. Administrator
+// status is not required; the right to manage the swarm is what counts.
 func (m *provider) authorizeMaster(ctx context.Context, original store.Agent) error {
 	a, err := m.server.store.GetAgent(ctx, original.UID)
 	if err != nil || a.Incarnation != original.Incarnation || a.DelegatorID == "" || a.Phase != "running" || a.Desired != "running" || a.Operation != "start" || a.Stage != "done" {
 		return app.ErrNotAllowed
 	}
 	u, err := m.server.store.GetUser(ctx, a.DelegatorID)
-	if err != nil || u.Disabled || !u.IsAdmin {
+	if err != nil || u.Disabled {
 		return app.ErrNotAllowed
 	}
 	return m.server.authorizeSwarmManagerIntent(ctx, u.ID, a.SwarmID)

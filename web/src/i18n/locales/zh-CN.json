@@ -2477,7 +2477,7 @@
       "no_permissions": "未授予权限。",
       "no_agents": "没有智能体使用此角色。",
       "empty": "没有可用的代理角色。",
-      "default_permissions_hint": "默认角色不能授予需要管理员批准的权限。",
+      "default_permissions_hint": "默认角色不能授予管理代理的权限。",
       "cannot_delete_default": "无法删除默认角色。",
       "cannot_delete_assigned": "请先删除使用此角色的智能体，再删除角色。",
       "tail_scope_hint": "请选择一种会话输出读取范围。",

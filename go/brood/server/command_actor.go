@@ -15,6 +15,7 @@ type actorCommandArguments struct {
 	Name    string `json:"name"`
 	Confirm bool   `json:"confirm"`
 	Origin  string `json:"origin"`
+	Role    string `json:"role"`
 }
 
 func parseActorCommand(inv command.Invocation) (actorCommandArguments, error) {
@@ -78,8 +79,8 @@ func (m *provider) authorizeCommandActorDurable(ctx context.Context, original st
 }
 
 // authorizeCommandTarget is shared with session command adapters. An agent may
-// read only itself. Peer targeting requires a currently approved master,
-// and a mutation additionally requires that the master added the target
+// read only itself. Peer targeting requires a role with the permission, and a
+// mutation additionally refuses the destructive actions on the caller itself
 // (masterOwns). Callers must retain the returned UID/generation and recheck
 // before side effects.
 func (m *provider) authorizeCommandTarget(ctx context.Context, original store.Agent, name, tool string, mutate bool) (store.Agent, error) {
@@ -105,56 +106,39 @@ func (m *provider) authorizeCommandTarget(ctx context.Context, original store.Ag
 		return store.Agent{}, app.ErrNotAllowed
 	}
 	if mutate {
-		if err := m.masterOwns(ctx, from, target); err != nil {
+		if err := m.masterOwns(ctx, from, target, tool); err != nil {
 			return store.Agent{}, err
 		}
 	}
 	return target, nil
 }
 
-// masterOwns is the single ownership check behind every guest command that
-// changes an agent: lifecycle, workspace and session control (#152). Its refusal is of class
-// app.ErrNotAllowed, and its text names whose actor the target is.
-func (m *provider) masterOwns(ctx context.Context, from, target store.Agent) error {
-	owner := ""
-	if target.ParentUID != "" && target.ParentUID != from.UID {
-		// Имя владельца подсказывает, кого спросить; без имени отказ
-		// остаётся отказом.
-		if parent, err := m.server.store.GetAgent(ctx, target.ParentUID); err == nil && parent.SwarmID == from.SwarmID {
-			owner = parent.Name
-		}
-	}
-	if reason := ownershipRefusal(from, target, owner); reason != "" {
+// masterOwns is the single check behind every guest command that changes an
+// agent: lifecycle, workspace and session control (#152). The role decides
+// who may act; the swarm decides on whom: an agent with the permission acts on
+// any agent of its own swarm, itself included for restart. Its refusal is of
+// class app.ErrNotAllowed, and its text names the action it refuses.
+func (m *provider) masterOwns(ctx context.Context, from, target store.Agent, tool string) error {
+	if reason := ownershipRefusal(from, target, tool); reason != "" {
 		return command.Refuse(app.ErrNotAllowed, reason)
 	}
 	return nil
 }
 
-// ownershipRefusal returns why master from may not change target, or "" when
-// from added target through add. owner names the master that added target, if
-// known.
-func ownershipRefusal(from, target store.Agent, owner string) string {
-	// Master управляет только агентами, добавленными им через add.
-	// ParentUID неизменен с резервирования, а ревизию цели и делегацию
-	// перепроверяет сама операция.
-	if from.UID != "" && target.ParentUID == from.UID {
+// ownershipRefusal returns why agent from may not run tool on target, or ""
+// when the swarm allows it. A master may restart itself: the new session
+// continues the dialog (#340). It may not stop, reset or delete itself: the
+// agent that lost its session can neither report nor come back, and the
+// swarm is left without a coordinator until the operator steps in.
+func ownershipRefusal(from, target store.Agent, tool string) string {
+	if target.UID != from.UID {
 		return ""
 	}
-	const scope = "a master manages only the agents it added; nothing changed"
-	switch {
-	case target.UID == from.UID:
-		// Себя master не останавливает, не удаляет и не перезапускает.
-		// Остановивший себя master не может ни доложить, ни подняться:
-		// start себя ему не доступен, и рой остаётся без координатора до
-		// решения оператора.
-		return fmt.Sprintf("master %q does not manage itself; the operator does; nothing changed", from.Name)
-	case target.ParentUID == "":
-		return fmt.Sprintf("%q was created by the operator, not added by master %q; %s", target.Name, from.Name, scope)
-	case owner != "":
-		return fmt.Sprintf("%q was added by master %q; %s", target.Name, owner, scope)
-	default:
-		return fmt.Sprintf("%q was added by another master; %s", target.Name, scope)
+	switch tool {
+	case "stop", "reset", "rm":
+		return fmt.Sprintf("agent %q does not %s itself; the operator does; nothing changed", from.Name, tool)
 	}
+	return ""
 }
 
 // executeLifecycleCommand executes add, rm, start, stop and reset of a master.
@@ -176,7 +160,7 @@ func (m *provider) executeLifecycleCommand(ctx context.Context, original store.A
 		if err != nil {
 			return command.Result{}, command.Refuse(nil, "The agent was not created: the pool of this master is no longer available. Ask the operator.")
 		}
-		a, err := m.server.createAgent(ctx, from.DelegatorID, sw, args.Name, pool, "", args.Origin, &from)
+		a, err := m.server.createAgent(ctx, from.DelegatorID, sw, args.Name, pool, args.Role, args.Origin, &from)
 		if err != nil && a.UID == "" {
 			return command.Result{}, command.Refuse(nil, addRefusal(err))
 		}

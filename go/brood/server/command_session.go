@@ -133,7 +133,7 @@ func (m *provider) executeGuestSessionCommand(ctx context.Context, from store.Ag
 				if err := m.authorizeGuestPermission(ctx, current, inv.Name); err != nil {
 					return err
 				}
-				return m.masterOwns(ctx, current, target)
+				return m.masterOwns(ctx, current, target, inv.Name)
 			})
 		}
 	}

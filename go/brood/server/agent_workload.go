@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/auth"
@@ -24,7 +25,6 @@ type workloadOperation struct {
 	userID       string
 	rolloutImage string
 	role         string
-	delegated    bool
 	parent       *store.Agent
 	origin       string
 	// intent сохраняется до commit и запуска PVE отдельно от saved: запись
@@ -63,12 +63,6 @@ func (o *workloadOperation) authorize() error {
 			return app.ErrNotAllowed
 		}
 		userID = user.ID
-	}
-	if o.delegated {
-		u, err := o.server.store.GetUser(o.context, userID)
-		if err != nil || !u.IsAdmin || u.Disabled {
-			return app.ErrNotAllowed
-		}
 	}
 	if o.parent != nil {
 		if err := o.authorizeParent(o.context); err != nil {
@@ -239,10 +233,10 @@ func (o *workloadOperation) Apply() error {
 		if err := o.authorize(); err != nil {
 			return err
 		}
-		delegator, parentUID := "", ""
-		if o.delegated {
-			delegator = o.userID
-		}
+		// Делегатор — пользователь, чьими правами агент действует: создавший
+		// его человек или тот же человек у ребёнка мастера. Для create он
+		// всегда задан: authorize() выше требует пользователя в контексте.
+		delegator, parentUID := o.userID, ""
 		if o.parent != nil {
 			parentUID = o.parent.UID
 		}
@@ -438,9 +432,10 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, userI
 	s.writeAgent(w, r, 201, sw, a, pool)
 }
 
-// createAgent is shared by human creation and UID-bound delegated creation.
-// A delegated name retry returns its original reservation without provider writes;
-// a retry naming a different origin conflicts. Origin resolution precedes admission.
+// createAgent is shared by human creation and agent creation through add. The
+// role is an ID, a name or empty for the default one. A name retry returns its
+// original reservation without provider writes; a retry naming a different
+// origin conflicts. Origin resolution precedes admission.
 func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, name string, pool store.Pool, role, origin string, parent *store.Agent) (store.Agent, error) {
 	if name == telegramOperator {
 		// Имя operator на шине занято владельцем роя.
@@ -449,17 +444,16 @@ func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, n
 	op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, name: name, action: "create", role: role, parent: parent}
 	s.provider.admission.Lock()
 	defer s.provider.admission.Unlock()
-	assigned, err := s.store.GetAgentRole(ctx, role)
+	assigned, err := s.store.ResolveAgentRole(ctx, role)
 	if errors.Is(err, store.ErrNotFound) {
-		return store.Agent{}, &app.APIError{Status: 400, Detail: "Select a role from the list; no agent was created"}
+		// Незнакомое имя роли называет себя: агент выбирает роль по имени из
+		// списка агентов и должен увидеть, какое имя не нашлось.
+		return store.Agent{}, &app.APIError{Status: 400, Detail: "There is no role " + strconv.Quote(role) + "; select a role from the list. No agent was created"}
 	}
 	if err != nil {
 		return store.Agent{}, err
 	}
-	op.role, op.delegated = assigned.ID, assigned.RequiresDelegation()
-	if op.delegated && parent != nil {
-		return store.Agent{}, app.ErrNotAllowed
-	}
+	op.role = assigned.ID
 	if err := op.authorize(); err != nil {
 		return store.Agent{}, err
 	}

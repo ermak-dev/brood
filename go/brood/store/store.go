@@ -24,7 +24,7 @@ var errIncompatibleSchema = errors.New("incompatible database schema")
 
 // schemaVersion: единственная версия схемы. Миграций нет: база другой
 // версии отвергается, оператор её пересоздаёт.
-const schemaVersion = 112
+const schemaVersion = 113
 
 //go:embed schema.sql
 var currentSchema string

@@ -22,7 +22,7 @@ func TestInboundMessageRechecksCurrentAuthorization(t *testing.T) {
 }
 
 // FEATURE: The bound swarm relay accepts narrow add requests.
-// SPEC: Only tool and a DNS-label actor name are allowed; identity stays bound.
+// SPEC: Tool, a DNS-label actor name, origin and role are allowed; identity stays bound.
 func TestDecodeAddRequest(t *testing.T) {
 	for _, tc := range []struct {
 		wire  string
@@ -36,7 +36,8 @@ func TestDecodeAddRequest(t *testing.T) {
 		{`{"tool":"add","arguments":{"name":"../peer"}}`, true},
 		{`{"tool":"add","arguments":{"name":"peer","message":"hello"}}`, false},
 		{`{"tool":"add","arguments":{"name":"peer","wait_seconds":1}}`, false},
-		{`{"tool":"add","arguments":{"name":"peer","role":"master"}}`, false},
+		{`{"tool":"add","arguments":{"name":"peer","role":"master"}}`, true}, // Роль выбирает вызывающий (#342).
+		{`{"tool":"add","arguments":{"name":"peer","roles":[]}}`, false},
 		{`{"tool":"add","arguments":{"name":"peer","pool":"other"}}`, false},
 		{`{"tool":"add","arguments":{"name":"peer","token":"secret"}}`, false},
 		{`{"tool":"add","arguments":{"name":"peer","actor_uid":"other"}}`, false},

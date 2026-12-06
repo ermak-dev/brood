@@ -2505,7 +2505,7 @@
       "no_permissions": "未授予權限。",
       "no_agents": "沒有代理人使用此角色。",
       "empty": "沒有可用的代理角色。",
-      "default_permissions_hint": "預設角色不能授予需要管理員核准的權限。",
+      "default_permissions_hint": "預設角色不能授予管理代理的權限。",
       "cannot_delete_default": "無法刪除預設角色。",
       "cannot_delete_assigned": "請先刪除使用此角色的代理人，再刪除角色。",
       "tail_scope_hint": "請選擇一種工作階段輸出的讀取範圍。",

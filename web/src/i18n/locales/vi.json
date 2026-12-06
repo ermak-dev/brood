@@ -2486,7 +2486,7 @@
       "no_permissions": "Chưa cấp quyền nào.",
       "no_agents": "Không có agent nào dùng vai trò này.",
       "empty": "Không có vai trò tác nhân khả dụng.",
-      "default_permissions_hint": "Vai trò mặc định không thể cấp quyền cần quản trị viên phê duyệt.",
+      "default_permissions_hint": "Vai trò mặc định không thể cấp quyền quản lý tác nhân.",
       "cannot_delete_default": "Không thể xóa vai trò mặc định.",
       "cannot_delete_assigned": "Hãy xóa các agent dùng vai trò này trước khi xóa vai trò.",
       "tail_scope_hint": "Chọn một phạm vi đọc đầu ra phiên.",

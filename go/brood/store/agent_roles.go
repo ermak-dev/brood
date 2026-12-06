@@ -54,18 +54,19 @@ type AgentRole struct {
 }
 
 var (
-	ErrInvalidAgentRole    = errors.New("invalid agent role")
-	ErrAgentRoleDefault    = errors.New("the default agent role must remain assigned")
-	ErrAgentRoleInUse      = errors.New("agent role is in use")
-	ErrAgentRoleDelegation = errors.New("agent role requires administrator delegation")
+	ErrInvalidAgentRole = errors.New("invalid agent role")
+	ErrAgentRoleDefault = errors.New("the default agent role must remain assigned")
+	ErrAgentRoleInUse   = errors.New("agent role is in use")
 )
 
-// RequiresDelegation reports whether assigning this role requires administrator approval.
-func (r AgentRole) RequiresDelegation() bool {
-	return slices.ContainsFunc(r.Permissions, delegatedAgentPermission)
+// ManagesAgents reports whether the role lets an agent change other agents.
+// Such a role is never the default: a new agent gets it only by an explicit
+// choice of the operator or of the master that adds it.
+func (r AgentRole) ManagesAgents() bool {
+	return slices.ContainsFunc(r.Permissions, managesAgentPermission)
 }
 
-func delegatedAgentPermission(permission string) bool {
+func managesAgentPermission(permission string) bool {
 	switch permission {
 	case "tail:swarm", "add", "start", "stop", "restart", "slash", "reset", "rm":
 		return true
@@ -81,15 +82,15 @@ func (r AgentRole) validate() error {
 	if r.Name == "" {
 		return fmt.Errorf("%w: enter a name for the role", ErrInvalidAgentRole)
 	}
-	if r.Default && r.RequiresDelegation() {
-		return fmt.Errorf("%w: remove delegated permissions before making %q the default role", ErrInvalidAgentRole, r.Name)
+	if r.Default && r.ManagesAgents() {
+		return fmt.Errorf("%w: remove agent management permissions before making %q the default role", ErrInvalidAgentRole, r.Name)
 	}
 	seen := make(map[string]bool, len(r.Permissions))
 	for _, permission := range r.Permissions {
 		switch permission {
 		case "agents", "diagnose", "send:agents", "send:operator", "tail:self", "artifact_publish", "artifact_get":
 		default:
-			if !delegatedAgentPermission(permission) {
+			if !managesAgentPermission(permission) {
 				return fmt.Errorf("%w: remove unknown permission %q", ErrInvalidAgentRole, permission)
 			}
 		}
@@ -131,6 +132,28 @@ func scanAgentRole(row interface{ Scan(...any) error }, includeAgents bool) (Age
 // GetAgentRole returns a global role. An empty roleID selects the default.
 func (s *Store) GetAgentRole(ctx context.Context, roleID string) (AgentRole, error) {
 	return s.getAgentRole(ctx, roleID, true)
+}
+
+// ResolveAgentRole finds a role by ID, then by name in any letter case:
+// agents see role names in the roster and name the role they add. An empty
+// selector is the default role.
+func (s *Store) ResolveAgentRole(ctx context.Context, selector string) (AgentRole, error) {
+	if role, err := s.getAgentRole(ctx, selector, false); err == nil || !errors.Is(err, ErrNotFound) {
+		return role, err
+	}
+	// SQLite NOCASE сворачивает только ASCII, а имена ролей бывают русскими,
+	// поэтому регистр сворачивается здесь, а не в запросе.
+	roles, err := s.ListAgentRoles(ctx)
+	if err != nil {
+		return AgentRole{}, err
+	}
+	for _, role := range roles {
+		if strings.EqualFold(role.Name, selector) {
+			role.Agents = nil
+			return role, nil
+		}
+	}
+	return AgentRole{}, fmt.Errorf("%w: there is no role %q; list the roles in the panel", ErrNotFound, selector)
 }
 
 func (s *Store) getAgentRole(ctx context.Context, roleID string, includeAgents bool) (AgentRole, error) {
@@ -197,8 +220,9 @@ func (s *Store) CreateAgentRole(ctx context.Context, role AgentRole) (AgentRole,
 	return role, nil
 }
 
-// UpdateAgentRole replaces editable fields without ever granting delegated
-// authority to live agents that were created without administrator approval.
+// UpdateAgentRole replaces editable fields. A role that starts to manage
+// agents applies to its live agents at once: the right comes from the role,
+// and the role is the operator's decision.
 func (s *Store) UpdateAgentRole(ctx context.Context, role AgentRole) error {
 	if role.ID == "" {
 		return fmt.Errorf("%w: select a role to update", ErrInvalidAgentRole)
@@ -214,17 +238,6 @@ func (s *Store) UpdateAgentRole(ctx context.Context, role AgentRole) error {
 		}
 		if old.Default && !role.Default {
 			return fmt.Errorf("%w; make another role the default first", ErrAgentRoleDefault)
-		}
-		if role.RequiresDelegation() {
-			var agent string
-			err := s.conn(ctx).QueryRowContext(ctx, `SELECT name FROM agents
-				WHERE live_role_id=? AND delegator_id='' ORDER BY name LIMIT 1`, role.ID).Scan(&agent)
-			if err == nil {
-				return fmt.Errorf("%w; agent %q has no administrator delegation. Remove delegated permissions or create a separate role", ErrAgentRoleDelegation, agent)
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
 		}
 		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agent_roles SET name=?,prompt=?,model=?,permissions=? WHERE id=?`,
 			role.Name, role.Prompt, role.Model, encodeJSON(append([]string{}, role.Permissions...)), role.ID)
