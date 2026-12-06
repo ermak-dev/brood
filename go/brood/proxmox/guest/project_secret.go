@@ -236,7 +236,7 @@ func RunProjectApp(warn io.Writer) error {
 	if os.Chdir(layout.Project) != nil {
 		return secretFailure()
 	}
-	args := projectAppArgs()
+	args := projectAppArgs(previousSession(layout.Home))
 	promptPath := filepath.Join(layout.Home, rolePromptFile)
 	prompt, err := os.Lstat(promptPath)
 	if err != nil || !prompt.Mode().IsRegular() || prompt.Mode().Perm() != 0600 || prompt.Size() > rolePromptLimit {
@@ -307,8 +307,33 @@ func missingCheckout(project string) bool {
 // broodMCPConfig — единственный MCP-сервер, который добавляет brood.
 const broodMCPConfig = `{"mcpServers":{"brood":{"command":"/opt/brood/bin/bro","args":["--guest","mcp"]}}}`
 
-// projectAppArgs — запуск свободной сессии: brood добавляется к MCP-серверам и
-// настройкам актора, не заменяя их.
-func projectAppArgs() []string {
-	return []string{"claude", "--dangerously-skip-permissions", "--mcp-config", broodMCPConfig}
+// claudeProjectDir — подкаталог ~/.claude/projects, где Claude Code держит
+// transcript'ы проекта рабочего каталога /workspace/project.
+const claudeProjectDir = ".claude/projects/-workspace-project"
+
+// previousSession сообщает, есть ли у проекта запись прошлой сессии: её
+// наличием решает, продолжать ли диалог при запуске (#340).
+func previousSession(home string) bool {
+	entries, err := os.ReadDir(filepath.Join(home, claudeProjectDir))
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".jsonl") {
+			return true
+		}
+	}
+	return false
+}
+
+// projectAppArgs — запуск сессии: brood добавляется к MCP-серверам и
+// настройкам актора, не заменяя их. С resume Claude продолжает последнюю
+// сессию рабочего каталога под тем же идентификатором; без прошлой сессии
+// Claude с --continue завершается, поэтому флаг ставится только когда она есть.
+func projectAppArgs(resume bool) []string {
+	args := []string{"claude", "--dangerously-skip-permissions", "--mcp-config", broodMCPConfig}
+	if resume {
+		args = append(args, "--continue")
+	}
+	return args
 }

@@ -11,7 +11,7 @@ import (
 // SPEC: Explicit guest mode, additive brood namespace, no supervisor binary.
 // The session keeps the actor's own MCP configs.
 func TestClaudeReceivesAdditiveCredentialFreeMCPConfig(t *testing.T) {
-	args := projectAppArgs()
+	args := projectAppArgs(false)
 	for _, arg := range args {
 		if arg == "--strict-mcp-config" || arg == "--setting-sources" {
 			t.Fatal("existing MCP configs and settings must be preserved")

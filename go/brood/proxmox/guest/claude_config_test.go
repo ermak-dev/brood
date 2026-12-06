@@ -204,13 +204,59 @@ func TestClaudeConfigIdempotent(t *testing.T) {
 }
 
 func TestClaudeStartsInBypassModeWithBroodMCP(t *testing.T) {
-	args := projectAppArgs()
+	args := projectAppArgs(false)
 	if args[0] != "claude" || !slices.Contains(args, "--dangerously-skip-permissions") || slices.Contains(args, "--permission-mode") {
 		t.Fatalf("Claude argv: %q", args)
 	}
 	at := slices.Index(args, "--mcp-config")
 	if at < 0 || at+1 >= len(args) || !strings.Contains(args[at+1], `"brood"`) {
 		t.Fatalf("brood MCP config lost: %q", args)
+	}
+	if slices.Contains(args, "--continue") {
+		t.Fatalf("a first session must not ask to continue: %q", args)
+	}
+}
+
+// FEATURE: Restart continues the dialog (#340).
+// SPEC: Claude with --continue resumes the most recent session of the working
+// directory under the same ID. Without one, the pinned Claude exits with "No
+// conversation found to continue", so the flag is added only when the project
+// holds a session transcript.
+func TestClaudeContinuesThePreviousSessionWhenOneExists(t *testing.T) {
+	args := projectAppArgs(true)
+	if strings.Count(strings.Join(args, " "), "--continue") != 1 || !slices.Contains(args, "--dangerously-skip-permissions") {
+		t.Fatalf("resumed Claude argv: %q", args)
+	}
+	assertBroodOnlyMCPConfig(t, args)
+
+	home := privateTemp(t)
+	if previousSession(home) {
+		t.Fatal("an empty home reports a previous session")
+	}
+	sessions := filepath.Join(home, ".claude", "projects", "-workspace-project")
+	if err := os.MkdirAll(sessions, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if previousSession(home) {
+		t.Fatal("a project directory without transcripts reports a previous session")
+	}
+	// Посторонние записи каталога сессией не считаются: Claude их не продолжит.
+	for _, name := range []string{"memory", "notes", "sub"} {
+		if err := os.Mkdir(filepath.Join(sessions, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(sessions, "notes.json"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if previousSession(home) {
+		t.Fatal("a project directory without a transcript reports a previous session")
+	}
+	if err := os.WriteFile(filepath.Join(sessions, "278a79a4-1786-4bfc-8a37-1df5615f792f.jsonl"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !previousSession(home) {
+		t.Fatal("a project directory with a transcript must report a previous session")
 	}
 }
 
