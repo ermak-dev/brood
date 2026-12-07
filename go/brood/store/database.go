@@ -176,7 +176,7 @@ func validateDatabaseSnapshot(ctx context.Context, path string) (DatabaseMetadat
 
 // DatabaseVerification is the deployment-safe result of a schema check.
 // SchemaVersion is the version of the verified snapshot, TargetVersion the
-// version required by this binary. Verification currently requires an exact match.
+// version required by this binary after any supported migration.
 type DatabaseVerification struct {
 	SchemaVersion int64 `json:"schema_version"`
 	TargetVersion int64 `json:"target_version"`
@@ -190,7 +190,7 @@ var maxVerifyBytes int64 = 32 << 20
 
 // VerifyDatabaseSchema proves that the snapshot at path has SHA-256 wantSHA256
 // and checks its schema version and registered modules against this binary.
-// Older and newer versions are rejected without changing the snapshot.
+// Supported upgrades run only in memory; unsupported versions are rejected.
 // The file is opened once without following symlinks, read into memory and
 // hashed; SQLite then opens that same buffer as an in-memory database. The path
 // is never given to SQLite, so a file replaced after the read, or unexpected
@@ -243,9 +243,8 @@ func verifyDatabaseSchema(ctx context.Context, path, wantSHA256 string, afterRea
 	if err := conn.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return result, errors.New("cannot read snapshot schema version")
 	}
-	// Миграций нет: gate принимает только базу текущей версии и сверяет
-	// её с реестром; пустой snapshot (версия 0) отвергается.
-	if int(version) != schemaVersion {
+	// Проверка выкладки не должна создать чистую базу вместо проверки снимка.
+	if version == 0 {
 		return result, fmt.Errorf("%w: found version %d, want %d", errIncompatibleSchema, version, schemaVersion)
 	}
 	if err := prepareSchema(ctx, conn, schemaVersion); err != nil {

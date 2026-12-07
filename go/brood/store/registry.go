@@ -8,8 +8,7 @@ import (
 )
 
 // schemaModule — вклад модуля в общую схему: DDL создания (таблицы,
-// индексы, триггеры) и проверка того, что база ему отвечает. Миграций
-// нет: база другой версии отвергается и пересоздаётся оператором.
+// индексы, триггеры) и проверка того, что база ему отвечает.
 type schemaModule struct {
 	id     string
 	create func() string
@@ -35,8 +34,7 @@ var schemaModules = []schemaModule{
 // liveSwarmNameIndex: имя неудалённого роя уникально внутри проекта.
 const liveSwarmNameIndex = `CREATE UNIQUE INDEX swarms_live_name ON swarms(project_id, name) WHERE state <> 'deleted'`
 
-// prepareSchema создаёт пустую базу по реестру или сверяет базу версии
-// want с ним. Любая другая версия — отказ: миграций нет.
+// prepareSchema проверяет целевую схему до фиксации миграции.
 func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
@@ -64,6 +62,11 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version=%d`, want)); err != nil {
 			return fmt.Errorf("initialize schema version: %w", err)
 		}
+	case version == 112 && want == 113:
+		if err := migrateAgents112(ctx, tx); err != nil {
+			return err
+		}
+		fallthrough
 	case version == want:
 		for _, module := range schemaModules {
 			if err := module.verify(ctx, tx); err != nil {
