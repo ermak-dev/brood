@@ -57,6 +57,7 @@ type AgentWork struct {
 	Uncommitted *int   `json:"uncommitted"`
 	Unpushed    *int   `json:"unpushed"`
 	Model       string `json:"model"`
+	ReleaseID   string `json:"release_id,omitempty"`
 }
 
 // AgentRequest describes a new agent. Pool is a name from PoolProfiles. An

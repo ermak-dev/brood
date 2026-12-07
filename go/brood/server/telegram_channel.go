@@ -311,6 +311,9 @@ func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user s
 	case errors.Is(err, errRecipientOffline), errors.Is(err, app.ErrNotFound), errors.Is(err, app.ErrNotAllowed):
 		return telegramResponse{text: fmt.Sprintf("%s is unavailable. Nothing was sent.", target.path)}, true
 	case errors.Is(err, errMessageNotSent):
+		if result.Text == relay.UpdateNotSentVerdict {
+			return telegramResponse{text: fmt.Sprintf("%s is updating. Nothing was sent; try again after it reconnects.", target.path)}, false
+		}
 		return telegramResponse{text: fmt.Sprintf("%s did not take the message. Nothing was sent.", target.path)}, false
 	default:
 		return telegramResponse{text: "The message was not sent. Try again later."}, false

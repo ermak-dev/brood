@@ -69,6 +69,7 @@ type dependencies struct {
 	// artifacts читает манифест сервера и отдаёт его установщику набора
 	// (#155, #184); reexec подменяет процесс на runtime-стадию набора.
 	artifacts func(context.Context, relay.ClientConfig, guest.ArtifactRelease) error
+	update    func(context.Context, relay.ClientConfig, *updateGate, <-chan struct{}) bool
 	reexec    func(executable string, env []string) error
 	// boot — UID 1000 цель --brood-guest-autostart; autorun — root-цикл,
 	// который её запускает до появления сессии Claude.
@@ -324,6 +325,29 @@ func supervise(parent context.Context, c config, d dependencies) error {
 		boundedClose(runtime)
 		return errors.New("invalid guest terminal target")
 	}
+	updated := make(chan struct{})
+	if d.update != nil {
+		connected := make(chan struct{}, 1)
+		factory := c.relay.SessionFactory
+		c.relay.SessionFactory = func(conn context.Context) func(context.Context, relay.SessionRequest) relay.SessionResponse {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+			return factory(conn)
+		}
+		gate := &updateGate{}
+		gate.wrap(&c.relay)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if d.update(ctx, c.relay, gate, connected) {
+				close(updated)
+				cancel()
+			}
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	go func() { relayDone <- d.relay(ctx, c.relay); cancel() }()
 	// Автостарт идёт после сервисов, а его отказ не завершает supervisor.
 	autostartDone := make(chan struct{})
@@ -353,7 +377,12 @@ func supervise(parent context.Context, c config, d dependencies) error {
 	if parent.Err() != nil {
 		return nil
 	}
-	return errors.New("guest actor service or relay stopped unexpectedly")
+	select {
+	case <-updated:
+		return nil
+	default:
+		return errors.New("guest actor service or relay stopped unexpectedly")
+	}
 }
 
 // artifactRoot: корень наборов артефактов Bootstrap (#155, #184);
@@ -452,7 +481,7 @@ func main() {
 		actor: guest.RunActor, attach: guest.RunPTYAttach, message: runMessageHelper,
 		session: runSessionHelper, mcp: runMCP, broker: func(ctx context.Context) (swarmBroker, error) { return guest.StartSwarmBroker(ctx) }, model: func(ctx context.Context, cfg relay.ClientConfig) (service, error) {
 			return guest.StartModelGateway(ctx, cfg)
-		}, workspace: guest.RefreshWorkspace, euid: os.Geteuid, artifacts: guest.FetchArtifacts, reexec: reexecRuntime, prepareHost: func(ctx context.Context) error {
+		}, workspace: guest.RefreshWorkspace, euid: os.Geteuid, artifacts: guest.FetchArtifacts, update: runGuestUpdates, reexec: reexecRuntime, prepareHost: func(ctx context.Context) error {
 			notices, err := guest.PrepareHost(ctx)
 			for _, notice := range notices {
 				fmt.Fprintln(os.Stderr, "guest host notice: "+notice)

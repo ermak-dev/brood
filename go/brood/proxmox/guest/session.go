@@ -36,6 +36,8 @@ func ReceiveSession(ctx context.Context, req relay.SessionRequest) relay.Session
 		return relay.SessionResponse{Text: "session helper privilege lock failed", Outcome: "failed"}
 	}
 	switch req.Operation {
+	case updateReceiptOperation:
+		return checkUpdateReceipts(ctx, req.Arguments)
 	case "restart":
 		return sessionctl.RunWorkspace(ctx, req)
 	default:
@@ -82,6 +84,7 @@ func newSessionHandlerWithSecrets(connection context.Context, refresh func(conte
 		}
 		return runSessionHelper(ctx, relay.SessionRequest{Operation: "session_terminal", Arguments: data, Caller: "supervisor"})
 	})
+	registerUpdateWriterCheck(connection, controller)
 	context.AfterFunc(connection, controller.Close)
 	return func(ctx context.Context, req relay.SessionRequest) relay.SessionResponse {
 		if connection.Err() != nil {
@@ -122,6 +125,9 @@ func refreshSessionSecrets(ctx, authority context.Context, refresh func(context.
 // HandleSession handles stateless operations. Terminal requests require the
 // connection-owned NewSessionHandler and cannot bypass its attachment checks.
 func HandleSession(parent context.Context, req relay.SessionRequest) relay.SessionResponse {
+	if req.Operation == updateReceiptOperation {
+		return terminalFailure("update receipts are local to the supervisor")
+	}
 	if req.Operation == "session_terminal" {
 		return terminalFailure("terminal requires a connection-owned session handler")
 	}

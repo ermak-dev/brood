@@ -41,6 +41,7 @@ type work struct {
 	Uncommitted *int   `json:"uncommitted,omitempty"`
 	Unpushed    *int   `json:"unpushed,omitempty"`
 	Model       string `json:"model,omitempty"`
+	ReleaseID   string `json:"release_id,omitempty"`
 }
 
 // member — агент в ответе инструмента agents.
@@ -111,7 +112,7 @@ func allRows(agents []clientapi.Agent) []agentRow {
 	for _, agent := range agents {
 		row := agentRow{Name: agent.Name, Swarm: agent.ProjectName + "/" + agent.SwarmName, Role: role(agent.Role), State: agent.Phase, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, Note: note(agent)}
 		if w := agent.Work; w != nil {
-			row.work = work{Activity: w.Activity, Detail: w.Detail, Branch: w.Branch, Uncommitted: w.Uncommitted, Unpushed: w.Unpushed, Model: w.Model}
+			row.work = work{Activity: w.Activity, Detail: w.Detail, Branch: w.Branch, Uncommitted: w.Uncommitted, Unpushed: w.Unpushed, Model: w.Model, ReleaseID: w.ReleaseID}
 		}
 		rows = append(rows, row)
 	}

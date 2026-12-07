@@ -38,6 +38,9 @@ type MessageRequest struct {
 	WaitSec int    `json:"waitSec"` // ждать простоя адресата столько секунд
 }
 
+// UpdateNotSentVerdict identifies a local refusal before inbox submission.
+const UpdateNotSentVerdict = "agent is updating; nothing was sent, try again after it reconnects"
+
 // MessageResponse — вердикт доставки: текст в одном поле, без вложенных
 // структур, чтобы и сервер, и гость показывали его одинаково.
 //
