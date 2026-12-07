@@ -8,6 +8,26 @@ import (
 	"testing"
 )
 
+// seedSwarm заводит пользователя owner, его активные рои по именам swarmIDs
+// и один включённый пул pool на всех.
+func seedSwarm(t *testing.T, st *Store, swarmIDs ...string) {
+	t.Helper()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.CreateUser(ctx, User{ID: "owner", Username: "owner"}))
+	for _, id := range swarmIDs {
+		must(st.CreateProject(ctx, Project{ID: id, Name: id}))
+		must(st.CreateSwarm(ctx, Swarm{ID: id, ProjectID: id, OwnerID: "owner", Name: "team"}))
+	}
+	_, err := st.CreatePool(ctx, Pool{UID: "pool", Name: "pool", Connection: "pool", Source: SourceSnapshot{ClusterIdentity: "c", Endpoint: "https://test.invalid", Node: "node", ResourcePool: "rp", Storage: "disk", Network: "net"}, Template: TemplateSnapshot{Profile: "base", URI: "local:base", Digest: "sha256:" + strings.Repeat("a", 64)}, State: "enabled", MaxActors: 10, Resources: Resources{10000, 10000, 10000}})
+	must(err)
+}
+
 // Инвариант роя (#342): агент видит только свой рой. Одинаковые имена в двух
 // роях — два разных агента, LookupAgent по имени находит только своего.
 func TestLookupAgentStaysInsideTheSwarm(t *testing.T) {
@@ -23,13 +43,7 @@ func TestLookupAgentStaysInsideTheSwarm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(st.CreateUser(ctx, User{ID: "owner", Username: "owner"}))
-	for _, id := range []string{"project", "other"} {
-		must(st.CreateProject(ctx, Project{ID: id, Name: id}))
-		must(st.CreateSwarm(ctx, Swarm{ID: id, ProjectID: id, OwnerID: "owner", Name: "team"}))
-	}
-	_, err = st.CreatePool(ctx, Pool{UID: "pool", Name: "pool", Connection: "pool", Source: SourceSnapshot{ClusterIdentity: "c", Endpoint: "https://test.invalid", Node: "node", ResourcePool: "rp", Storage: "disk", Network: "net"}, Template: TemplateSnapshot{Profile: "base", URI: "local:base", Digest: "sha256:" + strings.Repeat("a", 64)}, State: "enabled", MaxActors: 10, Resources: Resources{10000, 10000, 10000}})
-	must(err)
+	seedSwarm(t, st, "project", "other")
 	for i, a := range []Agent{
 		{UID: "master-a", SwarmID: "project", PoolUID: "pool"},
 		{UID: "worker-a", SwarmID: "project", PoolUID: "pool"},
@@ -134,12 +148,8 @@ func TestReserveAgentAcceptsAnyActiveDelegator(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(st.CreateUser(ctx, User{ID: "owner", Username: "owner"}))
+	seedSwarm(t, st, "project")
 	must(st.CreateUser(ctx, User{ID: "plain", Username: "plain"}))
-	must(st.CreateProject(ctx, Project{ID: "project", Name: "project"}))
-	must(st.CreateSwarm(ctx, Swarm{ID: "project", ProjectID: "project", OwnerID: "owner", Name: "team"}))
-	_, err = st.CreatePool(ctx, Pool{UID: "pool", Name: "pool", Connection: "pool", Source: SourceSnapshot{ClusterIdentity: "c", Endpoint: "https://test.invalid", Node: "node", ResourcePool: "rp", Storage: "disk", Network: "net"}, Template: TemplateSnapshot{Profile: "base", URI: "local:base", Digest: "sha256:" + strings.Repeat("a", 64)}, State: "enabled", MaxActors: 10, Resources: Resources{10000, 10000, 10000}})
-	must(err)
 	master, err := st.ResolveAgentRole(ctx, "Мастер")
 	must(err)
 	reserve := func(name, delegator string) error {

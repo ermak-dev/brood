@@ -75,12 +75,15 @@ func (s *Store) guardActorOperation(ctx context.Context, a Agent) error {
 	return nil
 }
 
-// AcquireActorSessionOperation reserves a slash command. Authorize must
-// only read local authority with ctx, without network I/O. Nil denies. The
-// snapshot pins the target scope.
+// AcquireActorSessionOperation reserves a session operation: slash or restart.
+// Both act on the running session of the agent and exclude each other on it.
+// Authorize must only read local authority with ctx, without network I/O.
+// Nil denies. The snapshot pins the target scope.
 func (s *Store) AcquireActorSessionOperation(ctx context.Context, target Agent, id, caller, operation string, authorize func(context.Context) error) (ActorOperation, error) {
-	if operation != "slash" {
-		return ActorOperation{}, newOperationConflict("only a slash command takes a session reservation")
+	switch operation {
+	case "slash", "restart":
+	default:
+		return ActorOperation{}, newOperationConflict("only a session command, slash or restart, takes a session reservation")
 	}
 	return s.acquireAuthorizedActorOperation(ctx, target, id, caller, operation, false, authorize)
 }
