@@ -46,6 +46,7 @@ type agentWork struct {
 	Uncommitted *int   `json:"uncommitted,omitempty"`
 	Unpushed    *int   `json:"unpushed,omitempty"`
 	Model       string `json:"model,omitempty"`
+	ReleaseID   string `json:"release_id,omitempty"`
 }
 
 type agentWorkEntry struct {
@@ -87,7 +88,7 @@ func (c *agentWorkCache) put(a store.Agent, work agentWork) {
 // session is idle and the clone holds no unsaved work, not that the session is
 // silent; a clone that was not measured is unknown, never free.
 func workVerdict(status relay.AgentStatus) agentWork {
-	work := agentWork{Model: status.Model}
+	work := agentWork{Model: status.Model, ReleaseID: status.ReleaseID}
 	var held []string
 	if status.Clone == relay.CloneGit {
 		work.Branch = status.Branch

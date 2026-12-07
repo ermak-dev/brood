@@ -25,6 +25,8 @@ const (
 // AgentStatus is the guest's answer to StatusOperation: facts only. The
 // verdict on whether the agent is free is the server's.
 type AgentStatus struct {
+	// ReleaseID identifies the running guest executable, not the current artifact symlink.
+	ReleaseID string `json:"release_id,omitempty"`
 	// RolloutWorkspace is set only by guests performing the destructive reset preflight.
 	RolloutWorkspace string `json:"rollout_workspace,omitempty"`
 	// Session is one of the Session constants; Error is the code of the failed

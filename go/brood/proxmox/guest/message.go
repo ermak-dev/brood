@@ -103,6 +103,7 @@ func (m messageReceiver) receive(ctx context.Context, req relay.MessageRequest) 
 		return messageNotSent("Claude session peer key unavailable")
 	}
 	result, err := m.exchange(ctx, session.SocketPath, token, req.From, req.Body, req.WaitSec, command.ReceiptWait)
+	recordUpdateReceipt(ctx, ccmsg.PeerReceipt{SessionID: session.ID, MessageID: result.MessageID, SenderPID: os.Getpid()})
 	switch {
 	case errors.Is(err, ccmsg.ErrNotSent):
 		return messageNotSent("Claude session message was not sent")
@@ -229,7 +230,7 @@ func DeliverMessage(ctx context.Context, req relay.MessageRequest) relay.Message
 	if err := cmd.Wait(); err != nil {
 		return relay.MessageResponse{Verdict: "recipient did not confirm delivery"}
 	}
-	var response relay.MessageResponse
+	var response localMessageResult
 	d := json.NewDecoder(strings.NewReader(output.String()))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&response); err != nil || response.Verdict == "" {
@@ -238,5 +239,6 @@ func DeliverMessage(ctx context.Context, req relay.MessageRequest) relay.Message
 	if err := d.Decode(new(any)); err != io.EOF {
 		return relay.MessageResponse{Verdict: "invalid message helper response"}
 	}
-	return response
+	recordUpdateReceipt(ctx, response.Receipt)
+	return response.MessageResponse
 }

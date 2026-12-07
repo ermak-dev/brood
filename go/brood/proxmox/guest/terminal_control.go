@@ -16,11 +16,18 @@ func (c *TerminalController) Control(ctx context.Context, run func() relay.Sessi
 	if c.closed || ctx.Err() != nil {
 		return terminalFailure("session connection is closed")
 	}
+	if c.writerActiveLocked() {
+		return terminalFailure("close the active terminal writer before changing the session")
+	}
+	return run()
+}
+
+func (c *TerminalController) writerActiveLocked() bool {
 	c.prune(c.now())
 	for _, attachment := range c.attachments {
 		if attachment.mode == "rw" && !attachment.closed && !attachment.invalid {
-			return terminalFailure("close the active terminal writer before changing the session")
+			return true
 		}
 	}
-	return run()
+	return false
 }

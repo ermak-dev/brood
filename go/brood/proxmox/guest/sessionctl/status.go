@@ -17,6 +17,7 @@ import (
 
 	"brood.dev/go/brood/proxmox/guest/ccmsg"
 	"brood.dev/go/brood/proxmox/guest/ptysession"
+	"brood.dev/go/brood/proxmox/guest/releaseid"
 	"brood.dev/go/brood/proxmox/relay"
 )
 
@@ -29,13 +30,19 @@ const statusCloneTimeout = 6 * time.Second
 // reported as offline, a clone it cannot read as unknown.
 func (e *engine) status(ctx context.Context, raw []byte) relay.SessionResponse {
 	var a struct {
-		Rollout bool `json:"rollout"`
+		Rollout     bool `json:"rollout"`
+		SessionOnly bool `json:"session_only"`
 	}
-	if decodeArgs(raw, &a) != nil {
+	if decodeArgs(raw, &a) != nil || a.Rollout && a.SessionOnly {
 		return failure("invalid status arguments")
 	}
-	status := relay.AgentStatus{Model: savedModel(e.config)}
+	status := relay.AgentStatus{ReleaseID: releaseid.Running()}
 	status.Session, status.Error = e.sessionState(ctx)
+	if a.SessionOnly {
+		status.Clone = relay.CloneUnknown
+		return success(status)
+	}
+	status.Model = savedModel(e.config)
 	cloneCtx, cancel := context.WithTimeout(ctx, statusCloneTimeout)
 	defer cancel()
 	if a.Rollout {

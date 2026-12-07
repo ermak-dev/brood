@@ -114,6 +114,11 @@ func agentEnvFile(env map[string]string) ([]byte, error) {
 // запоминается на операцию, чтобы проходы reconcile не перезапускали
 // агента, пока он подключается.
 func (m *provider) installAgent(ctx context.Context, client proxmoxAPI, a store.Agent) error {
+	// Для завершённого start фаза running уже подтверждена через relay и ttyd.
+	// Потеря этого соединения при выкладке не разрешает прерывать сессию.
+	if a.Stage == "done" && a.Phase == "running" && a.Operation == "start" && a.Desired == "running" {
+		m.agentInstalled.Store(a.UID, a.OperationID)
+	}
 	if done, ok := m.agentInstalled.Load(a.UID); ok && done == a.OperationID {
 		return nil
 	}

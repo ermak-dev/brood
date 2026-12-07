@@ -15,5 +15,5 @@ func runMessageHelper(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(guest.ReceiveMessage(ctx, request))
+	return json.NewEncoder(os.Stdout).Encode(guest.ReceiveLocalMessage(ctx, request))
 }
