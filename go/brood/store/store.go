@@ -22,8 +22,6 @@ var ErrNotFound = fmt.Errorf("record not found")
 // ошибки заворачиваются в неё, вызывающие проверяют errors.Is.
 var errIncompatibleSchema = errors.New("incompatible database schema")
 
-// schemaVersion: единственная версия схемы. Миграций нет: база другой
-// версии отвергается, оператор её пересоздаёт.
 const schemaVersion = 113
 
 //go:embed schema.sql
@@ -89,7 +87,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 // Close закрывает соединение с базой.
 func (s *Store) Close() error { return s.db.Close() }
 
-// initializeSchema creates or verifies the current schema without migrations.
+// initializeSchema creates, migrates or verifies the schema atomically.
 func (s *Store) initializeSchema(ctx context.Context) error {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
