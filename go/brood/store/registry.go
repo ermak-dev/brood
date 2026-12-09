@@ -21,6 +21,7 @@ var schemaModules = []schemaModule{
 	{id: "core", create: func() string { return currentSchema + ";" + liveSwarmNameIndex }, verify: verifyCoreSchema},
 	{id: "project-capacity", create: func() string { return projectCapacitySchema }, verify: verifyProjectCapacitySchema},
 	{id: "agent-roles", create: func() string { return agentRoleSchema + ";" + agentRoleDefaultIndex }, verify: verifyAgentRoleSchema},
+	{id: "role-fixtures", create: func() string { return roleFixtureSchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, roleFixtureSchema) }},
 	{id: "inventory", create: inventoryFullSchema, verify: verifyInventorySchema},
 	{id: "actor-operations", create: func() string { return actorOperationSchema }, verify: verifyActorOperationSchema},
 	{id: "project-secret", create: func() string { return projectSecretSchema }, verify: verifyProjectSecretSchema},
@@ -56,14 +57,19 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 				return fmt.Errorf("initialize database schema (%s): %w", module.id, err)
 			}
 		}
-		if err := seedAgentRoles(ctx, tx); err != nil {
-			return fmt.Errorf("initialize starter agent roles: %w", err)
-		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version=%d`, want)); err != nil {
 			return fmt.Errorf("initialize schema version: %w", err)
 		}
-	case version == 112 && want == 113:
+	case version == 112 && want == 114:
 		if err := migrateAgents112(ctx, tx); err != nil {
+			return err
+		}
+		fallthrough
+	case version == 113 && want == 114:
+		if err := migrateRoleFixtures113(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `PRAGMA user_version=114`); err != nil {
 			return err
 		}
 		fallthrough
@@ -76,6 +82,9 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 	default:
 		return fmt.Errorf("%w: found version %d, want %d; database unchanged; use a release compatible with this schema",
 			errIncompatibleSchema, version, want)
+	}
+	if err := syncRoleFixtures(ctx, tx); err != nil {
+		return fmt.Errorf("synchronize starter roles: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit schema initialization: %w", err)

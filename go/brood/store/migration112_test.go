@@ -75,7 +75,7 @@ func TestUpgradeFromRelease112(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !v.Verified || v.SchemaVersion != 112 || v.TargetVersion != 113 {
+		if !v.Verified || v.SchemaVersion != 112 || v.TargetVersion != schemaVersion {
 			t.Fatal(v)
 		}
 		v2, err := VerifyDatabaseSchema(ctx, snapshot, meta.SHA256)
@@ -90,7 +90,7 @@ func TestUpgradeFromRelease112(t *testing.T) {
 		}
 		defer s.Close()
 		var v int
-		if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != 113 {
+		if err = s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != schemaVersion {
 			t.Fatalf("version %d: %v", v, err)
 		}
 		var n int

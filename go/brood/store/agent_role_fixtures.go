@@ -1,8 +1,6 @@
 package store
 
 import (
-	"context"
-	"database/sql"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -11,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed roles/*.md
+//go:embed roles/*.md migration113/*.md
 var starterRoleFiles embed.FS
 
 type starterRole struct {
@@ -42,34 +40,32 @@ func parseStarterRole(text string) (starterRole, error) {
 	return role, (AgentRole{Name: role.Name, Model: role.Model, Default: role.Default, Permissions: role.Permissions}).validate()
 }
 
-// seedAgentRoles выполняется в транзакции создания схемы.
-func seedAgentRoles(ctx context.Context, tx *sql.Tx) error {
-	paths, err := fs.Glob(starterRoleFiles, "roles/*.md")
+func readRoleFixtures(dir string) (map[string]starterRole, error) {
+	paths, err := fs.Glob(starterRoleFiles, dir+"/*.md")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	out := map[string]starterRole{}
 	var defaults, masters int
 	for _, path := range paths {
-		text, err := starterRoleFiles.ReadFile(path)
+		b, err := starterRoleFiles.ReadFile(path)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		role, err := parseStarterRole(string(text))
+		r, err := parseStarterRole(string(b))
 		if err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		if role.Default {
+		if r.Default {
 			defaults++
 		}
-		if role.BuiltinMaster {
+		if r.BuiltinMaster {
 			masters++
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_roles (id,name,prompt,model,permissions,is_default,is_builtin_master) VALUES (?,?,?,?,?,?,?)`, NewID(), role.Name, role.Prompt, role.Model, encodeJSON(role.Permissions), role.Default, role.BuiltinMaster); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
-		}
+		out[strings.TrimSuffix(strings.TrimPrefix(path, dir+"/"), ".md")] = r
 	}
 	if defaults != 1 || masters != 1 {
-		return fmt.Errorf("designate one default role and one built-in master in roles/*.md")
+		return nil, fmt.Errorf("designate one default role and one built-in master in %s/*.md", dir)
 	}
-	return nil
+	return out, nil
 }
