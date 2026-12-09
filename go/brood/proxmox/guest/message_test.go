@@ -52,7 +52,7 @@ func TestDeliveryVerdictsNeverInferDelivery(t *testing.T) {
 
 func TestMessageHelperSpec(t *testing.T) {
 	s := messageHelperSpec()
-	if s.Executable != "/proc/self/exe" || s.UID != 1000 || s.GID != 1000 || s.Dir != "/workspace/project" || !reflect.DeepEqual(s.Args, []string{"--brood-guest-message"}) {
+	if s.Executable != "/proc/self/exe" || s.UID != 1000 || s.GID != 1000 || s.Dir != "/workspace/home" || !reflect.DeepEqual(s.Args, []string{"--brood-guest-message"}) {
 		t.Fatalf("unsafe helper: %#v", s)
 	}
 	for _, env := range s.Env {
@@ -60,7 +60,7 @@ func TestMessageHelperSpec(t *testing.T) {
 			t.Fatal("root secret in helper environment")
 		}
 	}
-	wantEnv := []string{"HOME=/workspace/home", "PWD=/workspace/project", "USER=claude", "LOGNAME=claude", "PATH=/usr/local/bin:/usr/bin:/bin", "GOMAXPROCS=4"}
+	wantEnv := []string{"HOME=/workspace/home", "PWD=/workspace/home", "USER=claude", "LOGNAME=claude", "PATH=/usr/local/bin:/usr/bin:/bin", "GOMAXPROCS=4"}
 	if !reflect.DeepEqual(s.Env, wantEnv) {
 		t.Fatal("helper environment contains settings beyond its fixed minimum")
 	}

@@ -139,7 +139,7 @@ func TestWorkspaceRestartWithoutCheckoutKeepsProofs(t *testing.T) {
 		{"missing-workspace", func(t *testing.T, e *workspaceEngine) { os.RemoveAll(e.root) }, "failed", "", "fixed workspace is unavailable or unsafe"},
 		{"no-live-session", func(t *testing.T, e *workspaceEngine) {
 			e.prove = func(context.Context) (identity, error) { return identity{}, errors.New("no session") }
-		}, "failed", "", "no proven live Claude session"},
+		}, "failed", "status", "no proven live Claude session"},
 		{"no-holder-proof", func(t *testing.T, e *workspaceEngine) {
 			e.prove = func(context.Context) (identity, error) { return identity{PID: 123}, nil }
 		}, "failed", "", "holder proof unavailable"},
@@ -193,5 +193,34 @@ func TestWorkspaceRestartWithoutCheckoutKeepsProofs(t *testing.T) {
 				t.Fatalf("restart without checkout: %+v holder=%v", r, *actions)
 			}
 		})
+	}
+}
+
+func TestRestartRecoversStoppedHolder(t *testing.T) {
+	e := workspaceFixture(t)
+	launched := false
+	e.prove = func(context.Context) (identity, error) {
+		if !launched {
+			return identity{}, errors.New("no live Claude")
+		}
+		return fixtureIdentity(), nil
+	}
+	e.call = func(_ context.Context, r ptysession.Request) (ptysession.Reply, error) {
+		switch r.Action {
+		case "status":
+			return ptysession.Reply{OK: true, Outcome: "complete", State: ptysession.State{PID: 42, Epoch: "old"}}, nil
+		case "ensure":
+			if launched {
+				t.Fatal("duplicate ensure")
+			}
+			launched = true
+			return liveReply(), nil
+		default:
+			t.Fatalf("unexpected action: %s", r.Action)
+			return ptysession.Reply{}, nil
+		}
+	}
+	if r := e.handle(context.Background(), workspaceRequest("restart", `{}`)); !r.OK || !launched {
+		t.Fatal(r)
 	}
 }

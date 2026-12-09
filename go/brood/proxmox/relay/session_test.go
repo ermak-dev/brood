@@ -165,3 +165,19 @@ func TestSessionCanceledChannelDoesNotSerialize(t *testing.T) {
 		t.Fatal("helper outlived channel")
 	}
 }
+
+func TestSelfRestartSurvivesLossOfCallingSession(t *testing.T) {
+	f := setup(t)
+	cfg := f.cfg
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg.Session = func(context.Context, SessionRequest) SessionResponse {
+		cancel()
+		return SessionResponse{OK: true, Outcome: "complete"}
+	}
+	start(t, f, cfg)
+	got, err := f.h.CallSession(ctx, "actor-uid", 3, SessionRequest{Operation: "restart", Caller: "actor:actor-uid:3", Arguments: json.RawMessage(`{}`)})
+	if err != nil || !got.OK {
+		t.Fatalf("self-restart interrupted: %+v %v", got, err)
+	}
+}

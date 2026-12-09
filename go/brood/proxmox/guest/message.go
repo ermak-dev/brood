@@ -21,7 +21,9 @@ import (
 func messageHelperSpec() ActorSpec {
 	s := actorSpec("/proc/self/exe")
 	s.Args = []string{"--brood-guest-message"}
-	s.Env = []string{"HOME=/workspace/home", "PWD=/workspace/project", "USER=claude", "LOGNAME=claude", "PATH=/usr/local/bin:/usr/bin:/bin", "GOMAXPROCS=4"}
+	// Ожидание квитанции может пережить сессию; helper не работает с клоном.
+	s.Dir = "/workspace/home"
+	s.Env = []string{"HOME=/workspace/home", "PWD=" + s.Dir, "USER=claude", "LOGNAME=claude", "PATH=/usr/local/bin:/usr/bin:/bin", "GOMAXPROCS=4"}
 	return s
 }
 
