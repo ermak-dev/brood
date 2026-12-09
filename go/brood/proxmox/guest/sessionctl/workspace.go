@@ -100,8 +100,45 @@ func (e *workspaceEngine) handle(ctx context.Context, req relay.SessionRequest) 
 	}
 	before, err := e.prove(ctx)
 	if err != nil {
-		return failure("no proven live Claude session; nothing changed")
+		status, statusErr := e.call(ctx, ptysession.Request{Action: "status"})
+		if statusErr != nil || !status.OK || status.Outcome != "complete" || status.State.Running || status.Proof != "" {
+			return failure("no proven live Claude session and no confirmed stopped terminal; nothing changed")
+		}
+		before = identity{}
+	} else if stopped := e.stopProven(ctx, before); !stopped.OK {
+		return stopped
 	}
+	// Ответ holder не заменяет независимый scan всех процессов workspace.
+	if err = workspaceWait(ctx, workspaceStopTimeout, e.quiet); err != nil {
+		return workspaceUnknown("session stop is not yet confirmed; workspace is live or process inventory is unknown")
+	}
+	if ctx.Err() != nil {
+		return workspaceUnknown("session stopped; operation canceled before launch")
+	}
+	// Повторный scan отказывает при появлении чужой работы.
+	quiet, err := e.quiet(ctx)
+	if err != nil || !quiet {
+		return workspaceUnknown("session stopped; workspace is live or process inventory is unknown")
+	}
+	if err = e.reprove(ctx, checkout); err != nil {
+		return workspaceUnknown("session stopped; " + err.Error())
+	}
+	if reply, err := e.call(ctx, ptysession.Request{Action: "ensure"}); err != nil || !reply.OK {
+		if err == nil && reply.Outcome == "refused" {
+			return failure("The previous session stopped, but no new session started. Check the server and the assigned role, then stop and start the agent")
+		}
+		return workspaceUnknown("session launch result is unknown")
+	}
+	if err = workspaceWait(ctx, workspaceStartTimeout, func(ctx context.Context) (bool, error) {
+		current, err := e.prove(ctx)
+		return err == nil && current != before, nil
+	}); err != nil {
+		return workspaceUnknown("new Claude session is not yet proven")
+	}
+	return success(map[string]any{"session": "restarted", "workspace": "kept", "container": "unchanged"})
+}
+
+func (e *workspaceEngine) stopProven(ctx context.Context, before identity) relay.SessionResponse {
 	if before.HolderProof == "" {
 		return failure("current PTY holder proof unavailable; nothing changed")
 	}
@@ -119,34 +156,7 @@ func (e *workspaceEngine) handle(ctx context.Context, req relay.SessionRequest) 
 		}
 		return workspaceUnknown("session stop result is unknown")
 	}
-	// Ответ holder не заменяет независимый scan всех процессов workspace.
-	if err = workspaceWait(ctx, workspaceStopTimeout, e.quiet); err != nil {
-		return workspaceUnknown("session stop is not yet confirmed; workspace is live or process inventory is unknown")
-	}
-	if ctx.Err() != nil {
-		return workspaceUnknown("session stopped; operation canceled before launch")
-	}
-	// Повторный scan отказывает при появлении чужой работы.
-	quiet, err := e.quiet(ctx)
-	if err != nil || !quiet {
-		return workspaceUnknown("session stopped; workspace is live or process inventory is unknown")
-	}
-	if err = e.reprove(ctx, checkout); err != nil {
-		return workspaceUnknown("session stopped; " + err.Error())
-	}
-	if reply, err = e.call(ctx, ptysession.Request{Action: "ensure"}); err != nil || !reply.OK {
-		if err == nil && reply.Outcome == "refused" {
-			return failure("The previous session stopped, but no new session started. Check the server and the assigned role, then stop and start the agent")
-		}
-		return workspaceUnknown("session launch result is unknown")
-	}
-	if err = workspaceWait(ctx, workspaceStartTimeout, func(ctx context.Context) (bool, error) {
-		current, err := e.prove(ctx)
-		return err == nil && current != before, nil
-	}); err != nil {
-		return workspaceUnknown("new Claude session is not yet proven")
-	}
-	return success(map[string]any{"session": "restarted", "workspace": "kept", "container": "unchanged"})
+	return relay.SessionResponse{OK: true}
 }
 
 // workspaceWait polls evidence only, never effects. Inventory errors fail closed;

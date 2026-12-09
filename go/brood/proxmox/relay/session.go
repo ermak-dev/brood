@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -103,10 +104,20 @@ func (h *Hub) CallSession(parent context.Context, uid string, generation int64, 
 	if _, err := ReadSessionRequest(bytes.NewReader(data)); err != nil {
 		return SessionResponse{}, err
 	}
-	ctx, cancel := context.WithTimeout(parent, sessionTimeout)
-	defer cancel()
-	if err := ctx.Err(); err != nil {
+	if err := parent.Err(); err != nil {
 		return SessionResponse{}, err
+	}
+	base := parent
+	selfRestart := req.Operation == "restart" && req.Caller == "actor:"+uid+":"+strconv.FormatInt(generation, 10)
+	if selfRestart {
+		base = context.WithoutCancel(parent)
+	}
+	ctx, cancel := context.WithTimeout(base, sessionTimeout)
+	defer cancel()
+	var detach func() bool
+	if selfRestart {
+		detach = context.AfterFunc(parent, cancel)
+		defer detach()
 	}
 	p := h.session(uid, generation)
 	if p == nil {
@@ -137,6 +148,17 @@ func (h *Hub) CallSession(parent context.Context, uid string, generation int64, 
 		var ch ssh.Channel
 		var requests <-chan *ssh.Request
 		unlock, err := openSessionGuard(openCtx)
+		// После отправки самоперезапуск остановит своего вызывающего. До отправки отмена действует как обычно.
+		if err == nil && detach != nil {
+			detach()
+			err = parent.Err()
+			if err == nil {
+				err = openCtx.Err()
+			}
+			if err != nil {
+				unlock()
+			}
+		}
 		if err == nil {
 			// У SSH нет отмены channel-open. Только на время открытия
 			// отмена закрывает peer, чтобы зависший гость не держал gate
