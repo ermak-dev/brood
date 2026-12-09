@@ -98,7 +98,7 @@ relay.
 | `golang.org/x/net` | WebSocket: relay и терминал в `bro attach` |
 | `golang.org/x/sys` | системные вызовы Linux в агенте |
 | `golang.org/x/term` | ввод пароля без эха и сырой режим терминала в `bro` |
-| `gopkg.in/yaml.v3` | чтение `brood.yaml` |
+| `gopkg.in/yaml.v3` | чтение `brood.yaml` и заголовков начальных ролей |
 | `github.com/router-for-me/CLIProxyAPI/v8`, `github.com/gin-gonic/gin` | встроенный шлюз моделей и локальная проба готовности SDK |
 | `github.com/charmbracelet/x/vt`, `github.com/charmbracelet/x/ansi` | эмулятор терминала в агенте: по нему строятся снимки экрана сессии |
 
