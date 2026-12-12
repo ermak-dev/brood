@@ -853,34 +853,43 @@ func (c *Client) writeTask(ctx context.Context, method, path string, form url.Va
 	return upid, nil
 }
 
+// TaskStopped checks a task once. A failed task returns true and ErrTaskFailed.
+func (c *Client) TaskStopped(ctx context.Context, upid string) (bool, error) {
+	if !c.validTask(upid) {
+		return false, fmt.Errorf("%w: invalid PVE task identifier", ErrUncertain)
+	}
+	var state struct {
+		Status     string `json:"status"`
+		ExitStatus string `json:"exitstatus"`
+	}
+	err := c.request(ctx, http.MethodGet, "/nodes/"+c.cfg.Node+"/tasks/"+url.PathEscape(upid)+"/status", nil, &state)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", ErrUncertain, err)
+	}
+	switch state.Status {
+	case "stopped":
+		if state.ExitStatus == "OK" {
+			return true, nil
+		}
+		if state.ExitStatus == "" {
+			return false, fmt.Errorf("%w: missing task exit status", ErrUncertain)
+		}
+		return true, ErrTaskFailed
+	case "running":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%w: invalid task status", ErrUncertain)
+	}
+}
+
 // WaitTask polls the configured node until a task has stopped with exitstatus OK.
 // Unknown/missing state, transport failures, and context cancellation are uncertain;
 // a failed task never discloses its upstream exit text or assumes rollback.
 func (c *Client) WaitTask(ctx context.Context, upid string) error {
-	if !c.validTask(upid) {
-		return fmt.Errorf("%w: invalid PVE task identifier", ErrUncertain)
-	}
 	for {
-		var state struct {
-			Status     string `json:"status"`
-			ExitStatus string `json:"exitstatus"`
-		}
-		err := c.request(ctx, http.MethodGet, "/nodes/"+c.cfg.Node+"/tasks/"+url.PathEscape(upid)+"/status", nil, &state)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrUncertain, err)
-		}
-		switch state.Status {
-		case "stopped":
-			if state.ExitStatus == "OK" {
-				return nil
-			}
-			if state.ExitStatus == "" {
-				return fmt.Errorf("%w: missing task exit status", ErrUncertain)
-			}
-			return ErrTaskFailed
-		case "running":
-		default:
-			return fmt.Errorf("%w: invalid task status", ErrUncertain)
+		stopped, err := c.TaskStopped(ctx, upid)
+		if err != nil || stopped {
+			return err
 		}
 		timer := time.NewTimer(250 * time.Millisecond)
 		select {

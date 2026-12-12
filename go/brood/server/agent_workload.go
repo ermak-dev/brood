@@ -230,6 +230,13 @@ func (o *workloadOperation) Apply() error {
 		if err != nil {
 			return err
 		}
+		template, err := m.imageTemplate(o.context, o.swarm.ProjectID, o.pool)
+		if err != nil {
+			return err
+		}
+		if err := m.awaitClones(o.context, client, template.URI); err != nil {
+			return err
+		}
 		if err := o.authorize(); err != nil {
 			return err
 		}
@@ -239,10 +246,6 @@ func (o *workloadOperation) Apply() error {
 		delegator, parentUID := o.userID, ""
 		if o.parent != nil {
 			parentUID = o.parent.UID
-		}
-		template, err := m.imageTemplate(o.context, o.swarm.ProjectID, o.pool)
-		if err != nil {
-			return err
 		}
 		a, err = o.server.store.ReserveAgent(o.context, store.Agent{Template: template, Role: o.role, DelegatorID: delegator, ParentUID: parentUID, UID: store.NewID(), Name: o.name, SwarmID: o.swarm.ID, PoolUID: o.pool.UID, Resources: resources, CTID: id, OwnerNonce: store.NewID(), OperationID: store.NewID(), Origin: o.origin})
 		if err != nil {
@@ -280,10 +283,12 @@ func (o *workloadOperation) Apply() error {
 		}
 		// Stop/start/reset require a reconciled task slot, not merely a terminal
 		// diagnostic phase. Delete may settle a known prior task before cleanup.
-		// Создание, на которое PVE не вернул задачу, и контейнера с этим
-		// номером нет: удаление снимает запись. Запрос, принятый PVE после
-		// потери ответа, оставил бы контейнер без записи, поэтому отсутствие
-		// проверяется прямо перед удалением, а не берётся из прошлого прохода.
+		// Свободный VMID не исключает принятую задачу Clone. Стадия create
+		// удерживает образ и после перезапуска, пока исход неизвестен.
+		if _, clone := store.ProjectImageFromURI(a.Template.URI); clone && a.Stage == "create" && a.UPID == "" {
+			return fmt.Errorf("%w: Proxmox did not confirm the clone of agent %s. Nothing changed. Ask an administrator to verify the clone task in Proxmox.", app.ErrConflict, a.Name)
+		}
+		// Только для обычного создания проверяем отсутствие перед удалением.
 		unborn := o.action == "delete" && a.Stage == "create" && a.UPID == "" && a.Operation == "create" && client.ConfirmAbsent(o.context, a.CTID) == nil
 		if a.Stage != "done" && !waiting && !unborn && (o.action != "delete" || a.UPID == "" || a.Stage == "delete" || a.Operation == "reset") {
 			return &app.APIError{Status: http.StatusConflict, Detail: "The previous operation on this agent has no confirmed result in Proxmox, so a new one is not started. If the container does not exist in Proxmox, delete the agent; otherwise wait for Proxmox to finish and retry."}
@@ -297,6 +302,17 @@ func (o *workloadOperation) Apply() error {
 				if err != nil {
 					return err
 				}
+			}
+		}
+		// Не начинаем разрушительный reset с уже заблокированным образом.
+		// До смены инкарнации reconcile проверит сохранённую цель повторно.
+		if o.action == "reset" {
+			uri := a.Template.URI
+			if o.rolloutImage != "" {
+				uri = store.ProjectImageURI(o.rolloutImage)
+			}
+			if err := m.awaitClones(o.context, client, uri); err != nil {
+				return err
 			}
 		}
 		observed, err := observedState(o.context, client, a)
