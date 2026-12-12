@@ -487,7 +487,7 @@ func (m *provider) reconcileOnce(parent context.Context) {
 
 // reconcilePass — один проход reconcile актора a со своим сроком; ошибка
 // прохода становится диагностикой актора. Стадия, чью запись PVE ещё не
-// получал (notRequested), сохраняет фазу и отметку незапрошенной стадии, у
+// получал, сохраняет фазу и отметку незапрошенной стадии, у
 // остальных фаза — error. Вызывающий держит lifecycle.
 func (m *provider) reconcilePass(parent context.Context, a store.Agent) {
 	ctx, cancel := context.WithTimeout(parent, m.actorPassTimeout())
@@ -511,65 +511,20 @@ func (m *provider) reconcilePass(parent context.Context, a store.Agent) {
 	// незапрошенной стадии сохраняются, меняется только диагностика: без
 	// отметки стадия считалась бы отправленной навсегда (#277).
 	phase, diagnostic := "error", providerError(err)
-	if notRequested(current) {
+	if unsubmittedStage(current) != noSubmission {
 		phase = current.Phase
 		diagnostic = store.JoinUnsent(current.Unsent(), diagnostic)
 	}
 	m.saveObservation(parent, current, phase, "", diagnostic)
 }
 
-// startNotRequested — стадия start, чей Start ещё не запрошен: CT
-// остановлена (phase stopped), задачи нет. Так её записывает beginStart,
-// так её возвращает отказ до Start.
-// Запрос отмечается до отправки: launchStart ставит provisioning и только
-// потом зовёт Start. Наблюдение CT эти случаи не различает: Start, чей ответ
-// потерян, может ещё не поднять CT, и повтор по виду остановленной CT
-// запустил бы её дважды.
-func startNotRequested(a store.Agent) bool {
-	return a.Operation == "start" && a.Stage == "start" && a.UPID == "" && a.Phase == "stopped" && a.Desired == "running"
-}
-
-// stopNotRequested — стадия stop без задачи, чей Stop ещё не запрошен: так
-// её записывает BeginAgentOperation (фаза stopping или deleting с
-// отметкой store.StopUnsent, #277), так её оставляет отказ Stop до
-// записи (фаза наблюдённой работающей CT running, #275) и возврат
-// незапрошенного delete к остановке (ReopenAgentStop). launchStop
-// снимает отметку и ставит фазу остановки перед каждой отправкой: Stop,
-// чей ответ потерян или чей UPID не записан, по ней второй раз не уходит.
-// Stop-стадия без отметки в фазе остановки — запись до #277 или отправка, и
-// исход её неизвестен.
-func stopNotRequested(a store.Agent) bool {
-	if a.Stage != "stop" || a.UPID != "" {
-		return false
-	}
-	return a.Phase == "running" || ((a.Phase == "stopping" || a.Phase == "deleting") && a.Unsent() == store.StopUnsent)
-}
-
-// deleteNotRequested — стадия delete без задачи, чей Delete ещё не запрошен
-// (#277): CT остановлена (phase stopped), отметка store.DeleteUnsent.
-// Так её записывает подтверждённая остановка очистки
-// (ConfirmAgentStage) и возвращает отказ Delete до записи
-// (MarkAgentDeleteUnsent). launchDelete снимает отметку перед
-// отправкой. Delete-стадия без отметки, в том числе записанная до #277,
-// могла отправить Delete и не повторяется: одна фаза stopped этого не
-// доказывает.
-func deleteNotRequested(a store.Agent) bool {
-	return a.Stage == "delete" && a.UPID == "" && a.Phase == "stopped" && a.Unsent() == store.DeleteUnsent
-}
-
-// notRequested — стадия, чью запись PVE ещё не получал: reconcile повторяет
-// её каждым проходом, а phase хранит наблюдённое состояние CT.
-func notRequested(a store.Agent) bool {
-	return startNotRequested(a) || stopNotRequested(a) || deleteNotRequested(a)
-}
-
-// unsent сообщает, что запись PVE отказала, ничего не отправив (proxmoxAPI).
+// Только подтверждённый отказ до отправки позволяет повторить запись.
 func unsent(upid string, err error) bool {
 	return err != nil && upid == "" && !errors.Is(err, proxmox.ErrUncertain)
 }
 
 // waitingRefusal refuses a lifecycle change while a start, stop or delete
-// stage is not yet requested from PVE (notRequested). It names the wait and
+// stage is not yet requested from PVE. It names the wait and
 // the last failure instead of an unknown outcome: no task is in flight. stop,
 // delete or reset cancel a waiting start, whose container is stopped; a
 // waiting stop or delete is the change that has to happen first. phase is
@@ -638,12 +593,11 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 	if _, clone := store.ProjectImageFromURI(a.Template.URI); !clone && a.Template != p.Template {
 		return a, proxmox.ErrOwnership
 	}
-	// Незапрошенный Start не отправлялся: его можно запросить.
-	if startNotRequested(a) {
+	pending := unsubmittedStage(a)
+	switch pending {
+	case submitStart:
 		return m.resumeStart(ctx, client, a)
-	}
-	// Незапрошенный Delete тоже, после наблюдения CT (#277).
-	if deleteNotRequested(a) {
+	case submitDelete:
 		observed, err := observedState(ctx, client, a)
 		if err != nil {
 			return a, err
@@ -665,7 +619,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 		return m.launchDelete(ctx, client, a)
 	}
 	// Незапрошенный Stop тоже: наблюдение ниже решает, нужен ли он.
-	waitingStop := stopNotRequested(a)
+	waitingStop := pending == submitStop
 	// A missing task response is not proof that no task is still running. Never
 	// replay a submitted stage, even if the CT is currently stopped or absent.
 	if a.Stage != "done" && a.UPID == "" && !waitingStop {
@@ -750,7 +704,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 		}
 		// Незапрошенный start идёт следующим проходом со своим сроком: этот
 		// срок мог уйти на ожидание stop-задачи.
-		if startNotRequested(a) {
+		if unsubmittedStage(a) == submitStart {
 			return a, nil
 		}
 		return m.launch(ctx, client, a)
@@ -819,7 +773,7 @@ func (m *provider) confirmStartRunning(ctx context.Context, a store.Agent) (stor
 }
 
 // beginStart записывает намерение start остановленной CT незапрошенным
-// (startNotRequested, #275): BeginAgentOperation ставит provisioning,
+// (#275): BeginAgentOperation ставит provisioning,
 // а фаза stopped в той же транзакции говорит, что Start не отправлялся. Сбой
 // до Start, в том числе остановка сервера, оставляет start следующему
 // проходу; provisioning ставит launchStart перед самим Start.
@@ -835,8 +789,7 @@ func (m *provider) beginStart(ctx context.Context, a store.Agent, operationID st
 	return a, err
 }
 
-// resumeStart запрашивает start, чей Start ещё не запрошен
-// (startNotRequested). Остановленная CT получает start; исчезнувшая CT кончает
+// resumeStart продолжает отложенный запуск. Исчезнувшая CT завершает
 // операцию ошибкой, как после stop-стадии. Работающую CT запустили мимо
 // brood (#277): Start этой операции не отправлялся, и задачи PVE, чей исход
 // неизвестен, нет. Стадия согласуется наблюдением без записи в PVE, как
@@ -858,7 +811,7 @@ func (m *provider) resumeStart(ctx context.Context, client proxmoxAPI, a store.A
 	return a, proxmox.ErrUncertain
 }
 
-// launchStart отправляет незапрошенный start (startNotRequested) CT,
+// launchStart отправляет незапрошенный start CT,
 // наблюдённой остановленной с digest конфигурации digest ("" — digest не
 // известен). Отказ до Start (чтения владения, digest и статуса, отказ или
 // неоднозначный исход записи bootstrap) оставляет start незапрошенным с
@@ -887,13 +840,13 @@ func (m *provider) launchStart(ctx context.Context, client proxmoxAPI, a store.A
 }
 
 // launchStop отправляет Stop стадии stop CT, наблюдённой работающей.
-// Незапрошенный Stop (stopNotRequested) сначала снова получает фазу
+// Незапрошенный Stop сначала снова получает фазу
 // остановки, как от BeginAgentOperation: Stop, чей ответ потерян или
 // чей UPID не записан, по ней второй раз не уходит. Отказ Stop до записи
 // (чтение владения, явный 403/409) возвращает стадии фазу running: задачи
 // нет, и следующий проход повторит Stop (#275).
 func (m *provider) launchStop(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
-	if stopNotRequested(a) {
+	if unsubmittedStage(a) == submitStop {
 		marked, err := m.saveObservation(ctx, a, stopPhase(a), "", "")
 		if err != nil {
 			return a, err
@@ -909,7 +862,7 @@ func (m *provider) launchStop(ctx context.Context, client proxmoxAPI, a store.Ag
 	return m.recordTask(ctx, a, upid, err)
 }
 
-// launchDelete отправляет незапрошенный Delete (deleteNotRequested) CT,
+// launchDelete отправляет незапрошенный Delete CT,
 // наблюдённой остановленной. Перед отправкой отметка незапрошенной стадии
 // снимается, а фаза становится фазой запрошенного Delete (deletePhase):
 // Delete, чей ответ потерян или чей UPID не записан, по ней второй раз не
@@ -918,7 +871,7 @@ func (m *provider) launchStop(ctx context.Context, client proxmoxAPI, a store.Ag
 // повторит Delete. Delete-стадия без отметки не отправляется: её исход
 // неизвестен.
 func (m *provider) launchDelete(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
-	if !deleteNotRequested(a) {
+	if unsubmittedStage(a) != submitDelete {
 		return a, proxmox.ErrUncertain
 	}
 	marked, err := m.saveObservation(ctx, a, deletePhase(a), "", "")
@@ -958,7 +911,7 @@ func deletePhase(a store.Agent) string {
 	return "stopped"
 }
 
-// leavePending оставляет стадию незапрошенной (notRequested) с фазой phase и
+// leavePending оставляет стадию незапрошенной с фазой phase и
 // диагностикой отказа err: отказ до записи PVE — состояние актора, а не
 // ошибка прохода. Если записать не удалось, возвращается err: диагностику
 // сохранит проход (reconcilePass), а неснятая отметка отправки оставит исход
