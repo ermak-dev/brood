@@ -52,6 +52,8 @@ describe('provider probe proxy forwarding', () => {
       if (brand === 'claude') await hook.runClaude();
       else if (brand === 'gemini' || brand === 'interactions') await hook.runGemini();
       else await hook.runCodex();
+      expect(requestSpy.mock.calls[0][1]).toEqual({ timeout: 30_000 });
+      expect(requestSpy.mock.calls[0][0].method).toBe('POST');
       expect(requestSpy.mock.calls[0][0].proxy_url).toBe('socks5://proxy.example:1080');
     }
   );

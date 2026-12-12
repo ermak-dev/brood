@@ -37,6 +37,28 @@ describe('model discovery explicit proxy', () => {
     }
   }
 
+  for (const [method, path] of [
+    ['fetchV1ModelsViaApiCall', '/v1/models'],
+    ['fetchModelsViaApiCall', '/models'],
+  ] as const) {
+    it(`${method} preserves explicit authorization and rejects failed requests`, async () => {
+      const post = spyOn(apiClient, 'post').mockResolvedValue(response);
+      const url = 'https://upstream.invalid';
+      const headers = { authorization: 'custom' };
+      await modelsApi[method](url, 'key', headers, 'index');
+      await modelsApi[method](url, 'key', {}, 'index');
+      await modelsApi[method](url, undefined, {}, 'index');
+      expect(post.mock.calls.map(([, request]) => request.header)).toEqual([
+        headers,
+        { Authorization: 'Bearer key' },
+        { Authorization: 'Bearer $TOKEN$' },
+      ]);
+      expect(post.mock.calls[0][1].url).toBe(url + path);
+      post.mockResolvedValue({ ...response, status_code: 503 });
+      await expect(modelsApi[method](url)).rejects.toThrow();
+    });
+  }
+
   it('preserves proxy across Gemini pagination', async () => {
     const post = spyOn(apiClient, 'post')
       .mockResolvedValueOnce({

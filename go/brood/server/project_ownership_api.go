@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"unicode/utf8"
 
-	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/store"
 )
 
@@ -48,20 +47,11 @@ func (s *Server) writeProjectOwner(w http.ResponseWriter, r *http.Request, owner
 }
 
 func (s *Server) handleProjectOwner(w http.ResponseWriter, r *http.Request) {
-	user, ok := currentUser(w, r)
+	user, id, ok := s.projectViewer(w, r)
 	if !ok {
 		return
 	}
-	allowed, err := s.app.Can(r.Context(), user.ID, app.ActionViewProject, app.ProjectRes(r.PathValue("id")))
-	if err != nil {
-		apiError(w, r, err)
-		return
-	}
-	if !allowed {
-		writeDetail(w, http.StatusNotFound, "project not found")
-		return
-	}
-	owner, err := s.store.ProjectOwnership(r.Context(), r.PathValue("id"))
+	owner, err := s.store.ProjectOwnership(r.Context(), id)
 	if err != nil {
 		projectOwnerError(w, r, err)
 		return

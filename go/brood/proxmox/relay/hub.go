@@ -285,6 +285,22 @@ func (h *Hub) session(uid string, generation int64) *peer {
 // Connected reports only an authenticated, currently authorized incarnation.
 func (h *Hub) Connected(uid string, generation int64) bool { return h.session(uid, generation) != nil }
 
+type channelResult struct {
+	ch  ssh.Channel
+	req <-chan *ssh.Request
+	err error
+}
+
+func (h *Hub) acceptStream(ctx context.Context, p *peer, r channelResult, release func()) (net.Conn, error) {
+	go ssh.DiscardRequests(r.req)
+	if !h.currentPeer(p) {
+		r.ch.Close()
+		release()
+		return nil, errUnavailable
+	}
+	return newChannelConn(ctx, p.ctx, r.ch, p.conn.LocalAddr(), p.conn.RemoteAddr(), release), nil
+}
+
 // Dial opens one terminal stream. The context controls opening and the entire
 // returned connection lifetime; callers must keep it alive until Close.
 func (h *Hub) Dial(ctx context.Context, uid string, generation int64) (net.Conn, error) {
@@ -303,16 +319,11 @@ func (h *Hub) Dial(ctx context.Context, uid string, generation int64) (net.Conn,
 	p.streams++
 	h.mu.Unlock()
 	release := func() { h.mu.Lock(); p.streams--; h.mu.Unlock() }
-	type result struct {
-		ch  ssh.Channel
-		req <-chan *ssh.Request
-		err error
-	}
-	out := make(chan result)
+	out := make(chan channelResult)
 	go func() {
 		ch, req, err := p.conn.OpenChannel(terminalChannel, nil)
 		select {
-		case out <- result{ch, req, err}:
+		case out <- channelResult{ch, req, err}:
 		case <-ctx.Done():
 			if ch != nil {
 				ch.Close()
@@ -331,16 +342,7 @@ func (h *Hub) Dial(ctx context.Context, uid string, generation int64) (net.Conn,
 			release()
 			return nil, errUnavailable
 		}
-		go ssh.DiscardRequests(r.req)
-		h.mu.Lock()
-		valid := !h.closed && h.peers[p.id] == p && h.authorize(uid, generation, p.token)
-		h.mu.Unlock()
-		if !valid {
-			r.ch.Close()
-			release()
-			return nil, errUnavailable
-		}
-		return newChannelConn(ctx, p.ctx, r.ch, p.conn.LocalAddr(), p.conn.RemoteAddr(), release), nil
+		return h.acceptStream(ctx, p, r, release)
 	}
 }
 

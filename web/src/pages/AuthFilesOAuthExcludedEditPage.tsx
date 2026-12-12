@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useOAuthEditor,
+  useOAuthEditorNavigation,
+} from '@/features/authFiles/hooks/useOAuthEditor';
 import { useTranslation } from 'react-i18next';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -13,73 +16,42 @@ import {
 } from '@/components/excludedModels';
 import { SecondaryScreenShell } from '@/components/common/SecondaryScreenShell';
 import { useDraftRecovery } from '@/hooks/useDraftRecovery';
-import { useEdgeSwipeBack } from '@/hooks/useEdgeSwipeBack';
-import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { useAuthStore, useNotificationStore } from '@/stores';
 import { authFilesApi } from '@/services/api';
-import { buildOAuthProviderOptions, normalizeProviderKey } from '@/features/authFiles/constants';
+import { normalizeProviderKey } from '@/features/authFiles/constants';
 import {
   getStringSetSignature,
   isOAuthEditorDirty,
   parseExcludedModelsDraft,
 } from '@/features/authFiles/oauthEditorState';
-import type { AuthFileItem, OAuthModelAliasEntry } from '@/types';
-import { getErrorMessage } from '@/utils/helpers';
+
 import styles from '@/features/authFiles/components/OAuthEditor.module.scss';
-
-type AuthFileModelItem = { id: string; display_name?: string; type?: string; owned_by?: string };
-
-type LocationState = { fromAuthFiles?: boolean } | null;
 
 export function AuthFilesOAuthExcludedEditPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { showConfirmation, showNotification } = useNotificationStore();
+  const { showNotification } = useNotificationStore();
   const connectionStatus = useAuthStore((state) => state.connectionStatus);
   const disableControls = connectionStatus !== 'connected';
 
-  const [searchParams, setSearchParams] = useSearchParams();
-  const providerFromParams = searchParams.get('provider') ?? '';
-  const [initialProviderKey] = useState(() => normalizeProviderKey(providerFromParams));
-
-  const [provider, setProvider] = useState(providerFromParams);
-  const [files, setFiles] = useState<AuthFileItem[]>([]);
-  const [excluded, setExcluded] = useState<Record<string, string[]>>({});
-  const [modelAlias, setModelAlias] = useState<Record<string, OAuthModelAliasEntry[]>>({});
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [initialLoadError, setInitialLoadError] = useState<string | null>(null);
-  const [baselineReady, setBaselineReady] = useState(false);
-  const [excludedUnsupported, setExcludedUnsupported] = useState(false);
-  const loadRequestRef = useRef(0);
-
+  const {
+    provider,
+    setProvider,
+    initialProviderKey,
+    resolvedProviderKey,
+    providerOptions,
+    excluded,
+    initialLoading,
+    initialLoadError,
+    baselineReady,
+    unsupported: excludedUnsupported,
+    loadInitialData,
+    modelsList,
+    modelsLoading,
+    modelsError,
+  } = useOAuthEditor('excluded');
   const [selectedModels, setSelectedModels] = useState<Set<string>>(new Set());
-  const [modelsList, setModelsList] = useState<AuthFileModelItem[]>([]);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const [modelsError, setModelsError] = useState<'unsupported' | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    setProvider(providerFromParams);
-  }, [providerFromParams]);
-
-  const providerOptions = useMemo(() => {
-    const extraProviders = new Set<string>();
-    Object.keys(excluded).forEach((value) => extraProviders.add(value));
-    Object.keys(modelAlias).forEach((value) => extraProviders.add(value));
-    files.forEach((file) => {
-      if (typeof file.type === 'string') {
-        extraProviders.add(file.type);
-      }
-      if (typeof file.provider === 'string') {
-        extraProviders.add(file.provider);
-      }
-    });
-
-    return buildOAuthProviderOptions(extraProviders);
-  }, [excluded, files, modelAlias]);
-
-  const resolvedProviderKey = useMemo(() => normalizeProviderKey(provider), [provider]);
   const isEditing = useMemo(() => {
     if (!resolvedProviderKey) return false;
     return Object.prototype.hasOwnProperty.call(excluded, resolvedProviderKey);
@@ -110,15 +82,6 @@ export function AuthFilesOAuthExcludedEditPage() {
     baselineModelsSignature,
     effectiveRulesSignature
   );
-  const unsavedChangesDialog = useMemo(
-    () => ({
-      title: t('common.unsaved_changes_title'),
-      message: t('common.unsaved_changes_message'),
-      confirmText: t('common.leave'),
-      cancelText: t('common.stay'),
-    }),
-    [t]
-  );
   // Правила исключения моделей не секретны: черновик переживает и перезагрузку вкладки.
   const { discard: discardDraft } = useDraftRecovery({
     key: resolvedProviderKey ? `oauth-excluded:${resolvedProviderKey}` : '',
@@ -128,98 +91,19 @@ export function AuthFilesOAuthExcludedEditPage() {
     parse: (value) => parseExcludedModelsDraft(value, baselineModelsSignature),
     restore: (rules) => setSelectedModels(new Set(normalizeExcludedRules(rules))),
   });
-  const { allowNextNavigation, allowNavigationTo } = useUnsavedChangesGuard({
-    shouldBlock: isDirty,
-    dialog: unsavedChangesDialog,
-    onDiscard: discardDraft,
+  const { allowNextNavigation, handleBack, swipeRef, updateProvider } = useOAuthEditorNavigation({
+    setProvider,
+    resolvedProviderKey,
+    contentDirty,
+    isDirty,
+    discardDraft,
   });
-
   const title = useMemo(() => {
     if (isEditing) {
       return t('oauth_excluded.edit_title', { provider: provider.trim() || resolvedProviderKey });
     }
     return t('oauth_excluded.add_title');
   }, [isEditing, provider, resolvedProviderKey, t]);
-
-  const handleBack = useCallback(() => {
-    const state = location.state as LocationState;
-    if (state?.fromAuthFiles) {
-      navigate(-1);
-      return;
-    }
-    navigate('/auth-files', { replace: true });
-  }, [location.state, navigate]);
-
-  const swipeRef = useEdgeSwipeBack({ onBack: handleBack });
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        handleBack();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleBack]);
-
-  const loadInitialData = useCallback(async () => {
-    const requestId = ++loadRequestRef.current;
-    setInitialLoading(true);
-    setInitialLoadError(null);
-    setBaselineReady(false);
-    setExcludedUnsupported(false);
-
-    try {
-      const [filesResult, excludedResult, aliasResult] = await Promise.allSettled([
-        authFilesApi.list(),
-        authFilesApi.getOauthExcludedModels(),
-        authFilesApi.getOauthModelAlias(),
-      ]);
-
-      if (requestId !== loadRequestRef.current) return;
-
-      if (filesResult.status === 'fulfilled') {
-        setFiles(filesResult.value?.files ?? []);
-      }
-
-      if (aliasResult.status === 'fulfilled') {
-        setModelAlias(aliasResult.value ?? {});
-      }
-
-      if (excludedResult.status === 'fulfilled') {
-        setExcluded(excludedResult.value ?? {});
-        setBaselineReady(true);
-        return;
-      }
-
-      const err = excludedResult.reason;
-      const status =
-        typeof err === 'object' && err !== null && 'status' in err
-          ? (err as { status?: unknown }).status
-          : undefined;
-
-      if (status === 404) {
-        setExcludedUnsupported(true);
-        return;
-      }
-      setInitialLoadError(getErrorMessage(err));
-    } catch (err: unknown) {
-      if (requestId === loadRequestRef.current) {
-        setInitialLoadError(getErrorMessage(err));
-      }
-    } finally {
-      if (requestId === loadRequestRef.current) {
-        setInitialLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadInitialData();
-    return () => {
-      loadRequestRef.current += 1;
-    };
-  }, [loadInitialData]);
 
   useEffect(() => {
     if (!resolvedProviderKey) {
@@ -229,94 +113,6 @@ export function AuthFilesOAuthExcludedEditPage() {
     const existing = excluded[resolvedProviderKey] ?? [];
     setSelectedModels(new Set(normalizeExcludedRules(existing)));
   }, [excluded, resolvedProviderKey]);
-
-  useEffect(() => {
-    if (!resolvedProviderKey || excludedUnsupported) {
-      setModelsList([]);
-      setModelsError(null);
-      setModelsLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setModelsList([]);
-    setModelsLoading(true);
-    setModelsError(null);
-
-    authFilesApi
-      .getModelDefinitions(resolvedProviderKey)
-      .then((models) => {
-        if (cancelled) return;
-        setModelsList(models);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        const status =
-          typeof err === 'object' && err !== null && 'status' in err
-            ? (err as { status?: unknown }).status
-            : undefined;
-
-        if (status === 400 || status === 404) {
-          setModelsList([]);
-          setModelsError('unsupported');
-          return;
-        }
-
-        const errorMessage = err instanceof Error ? err.message : '';
-        showNotification(`${t('notification.load_failed')}: ${errorMessage}`, 'error');
-      })
-      .finally(() => {
-        if (cancelled) return;
-        setModelsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [excludedUnsupported, resolvedProviderKey, showNotification, t]);
-
-  const applyProviderChange = useCallback(
-    (value: string) => {
-      setProvider(value);
-      const next = new URLSearchParams(searchParams);
-      const trimmed = value.trim();
-      if (trimmed) {
-        next.set('provider', trimmed);
-      } else {
-        next.delete('provider');
-      }
-      const nextSearch = next.toString();
-      allowNavigationTo(
-        `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}${location.hash}`
-      );
-      // Замена записи сохраняет её state: «Назад» редактора по fromAuthFiles
-      // возвращается к списку той же записью истории.
-      setSearchParams(next, { replace: true, state: location.state });
-    },
-    [
-      allowNavigationTo,
-      location.hash,
-      location.pathname,
-      location.state,
-      searchParams,
-      setSearchParams,
-    ]
-  );
-
-  const updateProvider = useCallback(
-    (value: string) => {
-      if (!contentDirty || normalizeProviderKey(value) === resolvedProviderKey) {
-        applyProviderChange(value);
-        return;
-      }
-      showConfirmation({
-        ...unsavedChangesDialog,
-        variant: 'danger',
-        onConfirm: () => applyProviderChange(value),
-      });
-    },
-    [applyProviderChange, contentDirty, resolvedProviderKey, showConfirmation, unsavedChangesDialog]
-  );
 
   const handleRulesChange = useCallback((next: string[]) => {
     setSelectedModels(new Set(next));

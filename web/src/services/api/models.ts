@@ -82,6 +82,44 @@ const resolveBearerTokenFromAuthorization = (headers: Record<string, string>): s
   return match?.[1]?.trim() || '';
 };
 
+const modelDiscovery =
+  (endpointFor: (baseUrl: string) => string) =>
+  async (
+    baseUrl: string,
+    apiKey?: string,
+    headers: Record<string, string> = {},
+    authIndex?: string,
+    proxyUrl?: string
+  ) => {
+    const endpoint = endpointFor(baseUrl);
+    if (!endpoint) {
+      throw new Error('Invalid base url');
+    }
+
+    const trimmedAuthIndex = authIndex?.trim() || undefined;
+    const resolvedHeaders = { ...headers };
+    if (apiKey && !hasHeader(resolvedHeaders, 'authorization')) {
+      resolvedHeaders.Authorization = `Bearer ${apiKey}`;
+    } else if (trimmedAuthIndex && !hasHeader(resolvedHeaders, 'authorization')) {
+      resolvedHeaders.Authorization = 'Bearer $TOKEN$';
+    }
+
+    const result = await apiCallApi.request({
+      authIndex: trimmedAuthIndex,
+      proxy_url: proxyUrl?.trim() || undefined,
+      method: 'GET',
+      url: endpoint,
+      header: Object.keys(resolvedHeaders).length ? resolvedHeaders : undefined,
+    });
+
+    if (result.statusCode < 200 || result.statusCode >= 300) {
+      throw new Error(getApiCallErrorMessage(result));
+    }
+
+    const payload = result.body ?? result.bodyText;
+    return normalizeModelList(payload, { dedupe: true });
+  };
+
 export const modelsApi = {
   /**
    * Fetch available models from /v1/models endpoint (for system info page)
@@ -104,84 +142,8 @@ export const modelsApi = {
     return normalizeModelList(payload, { dedupe: true });
   },
 
-  /**
-   * Fetch models from /v1/models endpoint via api-call.
-   * Useful when the configured baseUrl is the upstream host root (e.g. https://api.example.com).
-   */
-  async fetchV1ModelsViaApiCall(
-    baseUrl: string,
-    apiKey?: string,
-    headers: Record<string, string> = {},
-    authIndex?: string,
-    proxyUrl?: string
-  ) {
-    const endpoint = buildV1ModelsEndpoint(baseUrl);
-    if (!endpoint) {
-      throw new Error('Invalid base url');
-    }
-
-    const trimmedAuthIndex = authIndex?.trim() || undefined;
-    const resolvedHeaders = { ...headers };
-    if (apiKey && !hasHeader(resolvedHeaders, 'authorization')) {
-      resolvedHeaders.Authorization = `Bearer ${apiKey}`;
-    } else if (trimmedAuthIndex && !hasHeader(resolvedHeaders, 'authorization')) {
-      resolvedHeaders.Authorization = 'Bearer $TOKEN$';
-    }
-
-    const result = await apiCallApi.request({
-      authIndex: trimmedAuthIndex,
-      proxy_url: proxyUrl?.trim() || undefined,
-      method: 'GET',
-      url: endpoint,
-      header: Object.keys(resolvedHeaders).length ? resolvedHeaders : undefined,
-    });
-
-    if (result.statusCode < 200 || result.statusCode >= 300) {
-      throw new Error(getApiCallErrorMessage(result));
-    }
-
-    const payload = result.body ?? result.bodyText;
-    return normalizeModelList(payload, { dedupe: true });
-  },
-
-  /**
-   * Fetch models from /models endpoint via api-call (for OpenAI provider discovery)
-   */
-  async fetchModelsViaApiCall(
-    baseUrl: string,
-    apiKey?: string,
-    headers: Record<string, string> = {},
-    authIndex?: string,
-    proxyUrl?: string
-  ) {
-    const endpoint = buildModelsEndpoint(baseUrl);
-    if (!endpoint) {
-      throw new Error('Invalid base url');
-    }
-
-    const trimmedAuthIndex = authIndex?.trim() || undefined;
-    const resolvedHeaders = { ...headers };
-    if (apiKey && !hasHeader(resolvedHeaders, 'authorization')) {
-      resolvedHeaders.Authorization = `Bearer ${apiKey}`;
-    } else if (trimmedAuthIndex && !hasHeader(resolvedHeaders, 'authorization')) {
-      resolvedHeaders.Authorization = 'Bearer $TOKEN$';
-    }
-
-    const result = await apiCallApi.request({
-      authIndex: trimmedAuthIndex,
-      proxy_url: proxyUrl?.trim() || undefined,
-      method: 'GET',
-      url: endpoint,
-      header: Object.keys(resolvedHeaders).length ? resolvedHeaders : undefined,
-    });
-
-    if (result.statusCode < 200 || result.statusCode >= 300) {
-      throw new Error(getApiCallErrorMessage(result));
-    }
-
-    const payload = result.body ?? result.bodyText;
-    return normalizeModelList(payload, { dedupe: true });
-  },
+  fetchV1ModelsViaApiCall: modelDiscovery(buildV1ModelsEndpoint),
+  fetchModelsViaApiCall: modelDiscovery(buildModelsEndpoint),
 
   /**
    * Fetch Claude models from /v1/models via api-call.
