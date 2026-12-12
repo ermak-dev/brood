@@ -35,6 +35,7 @@ type proxmoxAPI interface {
 	ConfirmAbsent(context.Context, int) error
 	Status(context.Context, int) (proxmox.CTStatus, error)
 	WaitTask(context.Context, string) error
+	TaskStopped(context.Context, string) (bool, error)
 	Start(context.Context, proxmox.OwnedCT) (string, error)
 	Addresses(context.Context, int) ([]netip.Addr, error)
 	Clone(context.Context, proxmox.OwnedCT, proxmox.CTSpec) (string, error)
@@ -368,6 +369,58 @@ func observation(ctx context.Context, client proxmoxAPI, a store.Agent) (proxmox
 	return config, status.Status, nil
 }
 
+// Не держим lifecycle бессрочно, даже если у запроса нет срока.
+func (m *provider) waitClone(ctx context.Context, client proxmoxAPI, upid string) error {
+	ctx, cancel := context.WithTimeout(ctx, m.actorPassTimeout())
+	defer cancel()
+	return client.WaitTask(ctx, upid)
+}
+
+// Проверяем до брони или смены инкарнации под уже взятым lifecycle:
+// при обрыве ожидания не оставляем create без отправки. После перезапуска
+// источник задачи тот же — незакрытая стадия в базе, а не память процесса.
+func (m *provider) awaitClones(ctx context.Context, client proxmoxAPI, uri string) error {
+	if _, ok := store.ProjectImageFromURI(uri); !ok {
+		return nil
+	}
+	pending, err := m.server.store.PendingClones(ctx, uri)
+	if err != nil {
+		return err
+	}
+	// Под lifecycle только разовая проверка, без ожидания старых задач.
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for _, a := range pending {
+		if a.UPID != "" {
+			stopped, err := client.TaskStopped(ctx, a.UPID)
+			if stopped && (err == nil || errors.Is(err, proxmox.ErrTaskFailed)) {
+				continue
+			}
+		}
+		return fmt.Errorf("%w: Proxmox has not confirmed completion of a previous clone of this image. No new clone was submitted. Check the previous task and retry.", app.ErrConflict)
+	}
+	return ctx.Err()
+}
+
+func (m *provider) awaitResetClones(ctx context.Context, client proxmoxAPI, a store.Agent) error {
+	if a.Operation != "reset" {
+		return nil
+	}
+	uri, err := m.server.store.ResetTemplateURI(ctx, a.UID)
+	if err != nil {
+		return err
+	}
+	return m.awaitClones(ctx, client, uri)
+}
+
+const cloneRefused = "No clone was submitted. "
+
+func (m *provider) rejectClone(ctx context.Context, a store.Agent, reason string) (store.Agent, error) {
+	durable, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return m.server.store.RejectAgentClone(durable, a, cloneRefused+reason+" Check the image and pool, then delete the agent and create it again.")
+}
+
 func (m *provider) launch(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
 	var upid string
 	var err error
@@ -376,17 +429,27 @@ func (m *provider) launch(ctx context.Context, client proxmoxAPI, a store.Agent)
 		image, clone, imageErr := m.workerImage(ctx, a)
 		switch {
 		case imageErr != nil:
-			err = imageErr
+			return m.rejectClone(ctx, a, "brood could not read the project image.")
 		case clone:
 			upid, err = client.Clone(ctx, imageOwned(image), m.agentSpec(a))
-			if err == nil {
-				// PVE держит замок на шаблоне, пока идёт клон: второй клон
-				// того же образа в это время получил бы отказ с неизвестным
-				// исходом. Вызывающий держит lifecycle, поэтому ожидание
-				// задачи здесь выстраивает клоны в очередь. Исход задачи
-				// читает reconcile по записанному UPID.
-				_ = client.WaitTask(ctx, upid)
+			if unsent(upid, err) {
+				reason := "brood could not verify the project image or clone request."
+				switch {
+				case errors.Is(err, proxmox.ErrPermission):
+					reason = "Proxmox denied access to the API token."
+				case errors.Is(err, proxmox.ErrOwnership):
+					reason = "The project image failed the ownership check."
+				case errors.Is(err, proxmox.ErrCollision):
+					reason = "Proxmox reported a container conflict."
+				}
+				return m.rejectClone(ctx, a, reason)
 			}
+			saved, saveErr := m.recordTask(ctx, a, upid, err)
+			if saveErr == nil && err == nil && upid != "" {
+				// Исход закроет reconcile. Обрыв ожидания не снимает защиту образа.
+				_ = m.waitClone(ctx, client, upid)
+			}
+			return saved, saveErr
 		default:
 			upid, err = client.Create(ctx, m.agentSpec(a))
 		}
@@ -559,7 +622,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 	}
 	// Согласованный терминальный отказ требует нового явного намерения.
 	// Диагностика сохраняется даже при недоступной конфигурации провайдера.
-	if a.Stage == "done" && a.Phase == "error" && a.Error == providerError(proxmox.ErrTaskFailed) {
+	if a.Stage == "done" && a.Phase == "error" && (a.Error == providerError(proxmox.ErrTaskFailed) || strings.HasPrefix(a.Error, cloneRefused)) {
 		return a, nil
 	}
 	p, err := m.server.store.GetPool(ctx, a.PoolUID)
@@ -945,6 +1008,9 @@ func (m *provider) finishCleanup(ctx context.Context, client proxmoxAPI, a store
 
 // finishConfirmedCleanup consumes an already-positive global absence proof.
 func (m *provider) finishConfirmedCleanup(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
+	if err := m.awaitResetClones(ctx, client, a); err != nil {
+		return a, err
+	}
 	a, err := m.releaseCleanup(ctx, a)
 	if err != nil || a.Operation != "reset" {
 		return a, err
@@ -973,6 +1039,9 @@ func (m *provider) releaseCleanup(ctx context.Context, a store.Agent) (store.Age
 // неизвестен навсегда, хотя Delete не отправлялся (#277). При отказе стадия
 // stop остаётся, и следующий проход снова находит CT отсутствующей.
 func (m *provider) cleanupAbsent(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
+	if err := m.awaitResetClones(ctx, client, a); err != nil {
+		return a, err
+	}
 	var released store.Agent
 	err := m.server.store.WithTx(ctx, func(tx context.Context) error {
 		confirmed, e := m.server.store.ConfirmAgentStage(tx, a.UID, a.Revision, a.OperationID, a.Stage, "absent")

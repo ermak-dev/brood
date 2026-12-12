@@ -200,6 +200,30 @@ func (s *Store) BeginImageRollout(ctx context.Context, a Agent, imageID string) 
 	return next, err
 }
 
+// RejectAgentClone settles a proven unsubmitted clone, retaining the reservation
+// for explicit cleanup. An unknown submission must never use this transition.
+func (s *Store) RejectAgentClone(ctx context.Context, a Agent, diagnostic string) (Agent, error) {
+	return s.changeAgentStage(ctx, a.UID, a.Revision, a.OperationID, "create", func(current *Agent) error {
+		if _, ok := ProjectImageFromURI(current.Template.URI); !ok || current.UPID != "" {
+			return errors.New("expected an unbound project image clone")
+		}
+		current.Stage, current.Phase, current.Error = "done", "error", diagnostic
+		return nil
+	})
+}
+
+// ResetTemplateURI returns the template the next incarnation will use.
+func (s *Store) ResetTemplateURI(ctx context.Context, uid string) (string, error) {
+	var uri string
+	err := s.conn(ctx).QueryRowContext(ctx, `SELECT coalesce(json_extract(template,'$.RolloutURI'),json_extract(template,'$.URI')) FROM agents WHERE uid=?`, uid).Scan(&uri)
+	return uri, err
+}
+
+// PendingClones returns unresolved create intents for one project image across swarms.
+func (s *Store) PendingClones(ctx context.Context, uri string) ([]Agent, error) {
+	return s.queryAgents(ctx, `SELECT `+agentCols+` FROM agents WHERE stage='create' AND json_extract(template,'$.URI')=?`, uri)
+}
+
 // ProjectImageInUse reports whether a live worker was cloned from the image.
 func (s *Store) ProjectImageInUse(ctx context.Context, id string) (bool, error) {
 	var used bool
