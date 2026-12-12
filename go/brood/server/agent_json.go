@@ -52,6 +52,8 @@ func readAgentInput(w http.ResponseWriter, r *http.Request) (agentInput, bool) {
 // container as a person sees it; Desired is the state the server drives it
 // to. Work is set for a running agent only.
 type agentJSON struct {
+	BlockedActions map[string]string `json:"blockedActions"`
+
 	Name          string     `json:"name"`
 	UID           string     `json:"uid"`
 	Swarm         string     `json:"swarm"`
@@ -93,7 +95,8 @@ func agentPhase(a store.Agent) string {
 // agentView строит объект агента; project — имя проекта роя.
 func (s *Server) agentView(ctx context.Context, sw app.Swarm, project string, a store.Agent, p store.Pool) agentJSON {
 	return agentJSON{
-		Name: a.Name, UID: a.UID, Swarm: sw.ID, SwarmName: sw.Name, ProjectID: sw.ProjectID, ProjectName: project,
+		BlockedActions: blockedActions(a, p),
+		Name:           a.Name, UID: a.UID, Swarm: sw.ID, SwarmName: sw.Name, ProjectID: sw.ProjectID, ProjectName: project,
 		Role: s.agentRoleName(ctx, a.Role), Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
 		Error: a.Error, ErrorCode: a.ErrorCode,
 		Pool: p.Name, Node: p.Source.Node, CTID: a.CTID, Profile: a.Template.Profile, Origin: a.Origin,

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { agentsOf, rememberQuery, visiblePath } from '@/features/brood/routes';
-import { agentsApi } from '@/services/brood/agents';
+import { agentsApi, actionBlock } from '@/services/brood/agents';
 
 describe('flat agent table', () => {
   test('opening another swarm keeps table preferences but drops the previous selection', () => {
@@ -44,4 +44,15 @@ describe('flat agent table', () => {
       fetch.mockRestore();
     }
   });
+});
+
+test('agent actions use the server snapshot and preserve old-server defaults', () => {
+  const blockedActions = { delete: 'clone_unconfirmed', terminal: 'terminal_not_running' };
+  expect(actionBlock({ phase: 'error', blockedActions }, 'delete')).toBe('clone_unconfirmed');
+  expect(actionBlock({ phase: 'stopped', blockedActions }, 'stop')).toBeUndefined();
+  expect(actionBlock({ phase: 'stopped', blockedActions, requested: true }, 'stop')).toBe(
+    'in_progress'
+  );
+  expect(actionBlock({ phase: 'stopped' }, 'stop')).toBe('not_stoppable');
+  expect(actionBlock({ phase: 'running' }, 'terminal')).toBeUndefined();
 });

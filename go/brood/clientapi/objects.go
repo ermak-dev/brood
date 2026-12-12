@@ -23,6 +23,8 @@ type Swarm struct {
 // Agent is one agent with its placement, as the server shows it. Phase is the
 // state of its container; Error explains the phase "error".
 type Agent struct {
+	BlockedActions map[string]string `json:"blockedActions"`
+
 	Name          string `json:"name"`
 	Swarm         string `json:"swarm"`
 	SwarmName     string `json:"swarmName"`
