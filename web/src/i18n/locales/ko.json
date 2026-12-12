@@ -2560,6 +2560,15 @@
         "failed": "실패",
         "retired": "사용 중단됨"
       },
+      "rollout": {
+        "running": "에이전트 확인 중",
+        "completed": "초기화 요청 처리 완료",
+        "partial": "일부 에이전트 확인 필요",
+        "disabled": "기존 에이전트 유지",
+        "failed": "에이전트 확인 실패",
+        "interrupted": "에이전트 확인 중단",
+        "summary": "{{label}}: 요청 {{requested}}개, 건너뜀 {{skipped}}개, 미확인 {{unconfirmed}}개."
+      },
       "image_log": "빌드 로그",
       "image_building": "이미지를 아직 빌드하는 중입니다.",
       "delete_image": "이미지 {{name}} 삭제",

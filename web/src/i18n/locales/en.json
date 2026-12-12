@@ -2565,6 +2565,15 @@
         "failed": "Failed",
         "retired": "Retired"
       },
+      "rollout": {
+        "running": "Checking agents",
+        "completed": "Reset requests processed",
+        "partial": "Some agents need attention",
+        "disabled": "Existing agents kept",
+        "failed": "Could not check agents",
+        "interrupted": "Agent check interrupted",
+        "summary": "{{label}}: {{requested}} requested, {{skipped}} skipped, {{unconfirmed}} unconfirmed."
+      },
       "image_log": "Build log",
       "image_building": "The image is still building.",
       "delete_image": "Delete image {{name}}",

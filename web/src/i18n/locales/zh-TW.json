@@ -2585,6 +2585,15 @@
         "failed": "失敗",
         "retired": "已淘汰"
       },
+      "rollout": {
+        "running": "正在檢查代理程式",
+        "completed": "重設請求已處理",
+        "partial": "部分代理程式需要檢查",
+        "disabled": "已保留現有代理程式",
+        "failed": "無法檢查代理程式",
+        "interrupted": "代理程式檢查已中斷",
+        "summary": "{{label}}：已請求 {{requested}}，已略過 {{skipped}}，未確認 {{unconfirmed}}。"
+      },
       "image_log": "建置記錄",
       "image_building": "映像仍在建置中。",
       "delete_image": "刪除映像 {{name}}",

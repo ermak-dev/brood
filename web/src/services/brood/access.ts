@@ -45,6 +45,7 @@ export interface Project {
 /** An image of a project: the template its agents are cloned from in one
  * pool, built by `bro build` from a commit of the repository. */
 export interface ProjectImage {
+  rollout?: { state: string; requested: number; skipped: number; unconfirmed: number };
   id: string;
   pool: string;
   /** building, ready, failed or retired. */

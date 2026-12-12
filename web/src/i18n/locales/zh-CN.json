@@ -2557,6 +2557,15 @@
         "failed": "失败",
         "retired": "已退役"
       },
+      "rollout": {
+        "running": "正在检查智能体",
+        "completed": "重置请求已处理",
+        "partial": "部分智能体需要检查",
+        "disabled": "已保留现有智能体",
+        "failed": "无法检查智能体",
+        "interrupted": "智能体检查已中断",
+        "summary": "{{label}}：已请求 {{requested}}，已跳过 {{skipped}}，未确认 {{unconfirmed}}。"
+      },
       "image_log": "构建日志",
       "image_building": "镜像仍在构建中。",
       "delete_image": "删除镜像 {{name}}",
