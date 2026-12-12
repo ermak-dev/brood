@@ -4,9 +4,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-
-	"brood.dev/go/brood/proxmox/relay"
-	"brood.dev/go/brood/store"
 )
 
 type gateEntry struct {
@@ -66,31 +63,6 @@ func (g *keyedGates) acquire(ctx context.Context, names ...string) (func(), erro
 		return nil, err
 	}
 	return release, nil
-}
-
-// fenceSessionOpen проверяет точный резерв в транспорте, а не перед
-// потенциально задержанным адаптером. Запись намерения и открытие
-// упорядочены; ожидание результата гостя не удерживает gate. Дополнительная проверка
-// authorize читает только локальное состояние, без сетевой авторизации под gate.
-func (m *provider) fenceSessionOpen(ctx context.Context, op store.ActorOperation, authorize func(context.Context) error) context.Context {
-	return relay.WithSessionOpenGuard(ctx, func(ctx context.Context) (func(), error) {
-		release, err := m.effects.acquire(ctx, op.UID)
-		if err != nil {
-			return nil, err
-		}
-		current, err := m.server.store.CurrentActorOperation(ctx, op.UID)
-		if err == nil && current != op {
-			err = store.ErrOperationConflict
-		}
-		if err == nil && authorize != nil {
-			err = authorize(ctx)
-		}
-		if err != nil {
-			release()
-			return nil, err
-		}
-		return release, nil
-	})
 }
 
 type actorMessageScopeKey struct{}

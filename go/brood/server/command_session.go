@@ -3,18 +3,16 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"time"
 
 	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/command"
-	"brood.dev/go/brood/proxmox/relay"
 	"brood.dev/go/brood/store"
 )
 
-type sessionRelay interface {
-	CallSession(context.Context, string, int64, relay.SessionRequest) (relay.SessionResponse, error)
+func (m *provider) sessions() guestSessions {
+	hub, _ := m.hub.(sessionRelay)
+	return guestSessions{store: m.server.store, hub: hub, effects: &m.effects}
 }
 
 // readonlyTerminalOperation is the guest's read-only screen snapshot protocol
@@ -36,73 +34,6 @@ func sessionCommandTarget(inv command.Invocation, fallback string) (string, bool
 		return "", false, command.Refuse(nil, "name the agent")
 	}
 	return args.Name, inv.Name == "slash" || inv.Name == "restart", nil
-}
-
-const agentOffline = "the agent is not connected, so nothing was sent; check its state with agents"
-
-// callCommandSession sends one session operation to the agent's guest. A
-// mutation holds a workspace reservation: reserve takes it after authorize
-// passed, and a restart without reserve takes it first. The reservation is
-// released when the guest confirms the outcome and kept when the outcome is
-// unknown.
-func (m *provider) callCommandSession(ctx context.Context, target store.Agent, caller string, inv command.Invocation, authorize func() error, reserve func(context.Context) (store.ActorOperation, error)) (result command.Result, err error) {
-	hub, ok := m.hub.(sessionRelay)
-	if !ok {
-		return result, command.Refuse(nil, agentOffline)
-	}
-	confirmed := true
-	var held *store.ActorOperation
-	defer func() {
-		if held == nil {
-			return
-		}
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		finishErr := m.server.store.FinishActorOperation(cleanup, *held, confirmed)
-		if finishErr != nil || !confirmed {
-			result.Outcome = "unconfirmed"
-			err = command.Refusef(nil, "it is unknown whether %s of agent %q completed; look at the agent with tail before retrying", inv.Name, target.Name)
-		}
-	}()
-	if reserve == nil && inv.Name == "restart" {
-		op, acquireErr := m.server.store.AcquireActorOperation(ctx, target.UID, target.Incarnation, store.NewID(), caller, inv.Name)
-		if acquireErr != nil {
-			return result, actorCommandError(acquireErr)
-		}
-		held = &op
-	}
-	if !m.hub.Connected(target.UID, target.Incarnation) {
-		return result, command.Refuse(nil, agentOffline)
-	}
-	if authorize != nil {
-		if err := authorize(); err != nil {
-			return result, err
-		}
-	}
-	if reserve != nil {
-		op, acquireErr := reserve(ctx)
-		if acquireErr != nil {
-			return result, actorCommandError(acquireErr)
-		}
-		held = &op
-	}
-	if held != nil && !held.Owner {
-		ctx = m.fenceSessionOpen(ctx, *held, nil)
-	}
-	confirmed = false
-	reply, rpcErr := hub.CallSession(ctx, target.UID, target.Incarnation, relay.SessionRequest{Operation: inv.Name, Arguments: inv.Arguments, Caller: caller})
-	if rpcErr != nil {
-		return command.Result{Outcome: "unconfirmed"}, command.Refusef(nil, "agent %q did not answer; it is unknown whether %s completed, look at the agent with tail before retrying", target.Name, inv.Name)
-	}
-	confirmed = reply.Outcome != "unknown" && reply.Outcome != "unconfirmed"
-	if !reply.OK {
-		return command.Result{Outcome: reply.Outcome}, errors.New(reply.Text)
-	}
-	result = command.Result{Text: reply.Text, Outcome: reply.Outcome}
-	if json.Valid([]byte(reply.Text)) {
-		result.Data = json.RawMessage(reply.Text)
-	}
-	return result, nil
 }
 
 func (m *provider) executeGuestSessionCommand(ctx context.Context, from store.Agent, inv command.Invocation) (command.Result, error) {
@@ -137,7 +68,7 @@ func (m *provider) executeGuestSessionCommand(ctx context.Context, from store.Ag
 			})
 		}
 	}
-	result, err := m.callCommandSession(ctx, target, caller, inv, before, reserve)
+	result, err := m.sessions().call(ctx, target, caller, inv, before, reserve)
 	fresh, authErr := m.authorizeCommandTarget(ctx, from, name, inv.Name, mutate)
 	if authErr != nil || fresh.UID != target.UID || fresh.Incarnation != target.Incarnation {
 		return command.Result{}, actorCommandError(app.ErrNotAllowed)
@@ -225,7 +156,7 @@ func (s *Server) executeOperatorSessionTarget(ctx context.Context, userID, calle
 			})
 		}
 	}
-	result, err := s.provider.callCommandSession(ctx, target, caller, inv, before, reserve)
+	result, err := s.provider.sessions().call(ctx, target, caller, inv, before, reserve)
 	if authErr := before(); authErr != nil {
 		return command.Result{}, authErr
 	}
