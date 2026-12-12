@@ -52,7 +52,7 @@ func TestUpgrade113RoleFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := VerifyDatabaseSchema(ctx, snapshot, meta.SHA256)
-	if err != nil || v.SchemaVersion != 113 || v.TargetVersion != 114 {
+	if err != nil || v.SchemaVersion != 113 || v.TargetVersion != schemaVersion {
 		t.Fatalf("preflight: %+v, %v", v, err)
 	}
 	for pass := 0; pass < 2; pass++ {

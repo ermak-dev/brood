@@ -92,7 +92,7 @@ func agentPhase(a store.Agent) string {
 
 // agentView строит объект агента; project — имя проекта роя.
 func (s *Server) agentView(ctx context.Context, sw app.Swarm, project string, a store.Agent, p store.Pool) agentJSON {
-	diagnostic := a.Diagnostic()
+	diagnostic := a.Error
 	return agentJSON{
 		Name: a.Name, UID: a.UID, Swarm: sw.ID, SwarmName: sw.Name, ProjectID: sw.ProjectID, ProjectName: project,
 		Role: s.agentRoleName(ctx, a.Role), Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
