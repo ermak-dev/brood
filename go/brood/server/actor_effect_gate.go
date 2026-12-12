@@ -9,20 +9,20 @@ import (
 	"brood.dev/go/brood/store"
 )
 
-type actorEffectGateEntry struct {
+type gateEntry struct {
 	ready chan struct{}
 	users int
 }
 
-type actorEffectGates struct {
+type keyedGates struct {
 	mu      sync.Mutex
-	entries map[string]*actorEffectGateEntry
+	entries map[string]*gateEntry
 }
 
-// acquire упорядочивает запись намерения над агентом и открытие канала
-// эффекта, не удерживая транзакцию SQLite во время сетевой операции.
-func (g *actorEffectGates) acquire(ctx context.Context, actors ...string) (func(), error) {
-	keys := append([]string(nil), actors...)
+// Единый порядок ключей не допускает взаимной блокировки. При отмене
+// нужно освободить и уже взятые ключи, и ссылку на ожидаемый.
+func (g *keyedGates) acquire(ctx context.Context, names ...string) (func(), error) {
+	keys := append([]string(nil), names...)
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	var releases []func()
@@ -34,11 +34,11 @@ func (g *actorEffectGates) acquire(ctx context.Context, actors ...string) (func(
 	for _, key := range keys {
 		g.mu.Lock()
 		if g.entries == nil {
-			g.entries = make(map[string]*actorEffectGateEntry)
+			g.entries = make(map[string]*gateEntry)
 		}
 		e := g.entries[key]
 		if e == nil {
-			e = &actorEffectGateEntry{ready: make(chan struct{}, 1)}
+			e = &gateEntry{ready: make(chan struct{}, 1)}
 			e.ready <- struct{}{}
 			g.entries[key] = e
 		}
