@@ -60,12 +60,12 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version=%d`, want)); err != nil {
 			return fmt.Errorf("initialize schema version: %w", err)
 		}
-	case version == 112 && want == 116:
+	case version == 112 && want == 117:
 		if err := migrateAgents112(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
-	case version == 113 && want == 116:
+	case version == 113 && want == 117:
 		if err := migrateRoleFixtures113(ctx, tx); err != nil {
 			return err
 		}
@@ -73,14 +73,23 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 			return err
 		}
 		fallthrough
-	case version == 114 && want == 116:
+	case version == 114 && want == 117:
 		if err := migrateSubmission114(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
-	case version == 115 && want == 116:
+	case version == 115 && want == 117:
 		if err := migrateDiagnostics115(ctx, tx); err != nil {
 			return err
+		}
+		fallthrough
+	case version == 116 && want == 117:
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE project_images ADD COLUMN rollout_state TEXT NOT NULL DEFAULT '' CHECK (rollout_state IN ('','running','disabled','completed','partial','failed','interrupted'));
+ALTER TABLE project_images ADD COLUMN rollout_requested INTEGER NOT NULL DEFAULT 0 CHECK (rollout_requested >= 0);
+ALTER TABLE project_images ADD COLUMN rollout_skipped INTEGER NOT NULL DEFAULT 0 CHECK (rollout_skipped >= 0);
+ALTER TABLE project_images ADD COLUMN rollout_unconfirmed INTEGER NOT NULL DEFAULT 0 CHECK (rollout_unconfirmed >= 0);
+PRAGMA user_version=117`); err != nil {
+			return fmt.Errorf("migrate image rollout from schema 116: %w", err)
 		}
 		fallthrough
 	case version == want:

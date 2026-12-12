@@ -172,12 +172,22 @@ func TestImageReadyAfterCommit(t *testing.T) {
 	b.onReady = func(ctx context.Context, log *imageLog) {
 		calls++
 		got, err := b.store.ProjectImageByID(ctx, b.image.ID)
-		if err != nil || got.State != "ready" || got.Log != log.text() || !strings.Contains(got.Log, "image ready") {
+		if err != nil || got.State != "ready" || got.Rollout.State != "running" || got.Log != log.text() || !strings.Contains(got.Log, "image ready") {
 			t.Fatalf("publication before commit: %+v %v", got, err)
 		}
 	}
 	b.publishReady(t.Context())
 	if calls != 1 {
 		t.Fatalf("ready callback count: %d", calls)
+	}
+}
+
+func TestRolloutPublicationFailure(t *testing.T) {
+	b := buildWithTrigger(t, `CREATE TRIGGER reject_rollout BEFORE UPDATE OF rollout_state ON project_images WHEN NEW.rollout_state='running' BEGIN SELECT raise(ABORT,'rollout unavailable'); END`)
+	b.onReady = func(context.Context, *imageLog) { t.Fatal("reset attempted before commit") }
+	b.publishReady(t.Context())
+	im, err := b.store.ProjectImageByID(t.Context(), b.image.ID)
+	if err != nil || im.State != "building" || im.Rollout.State != "" || !strings.Contains(im.Log, "could not save") {
+		t.Fatal(im, err)
 	}
 }

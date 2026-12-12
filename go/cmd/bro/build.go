@@ -21,6 +21,7 @@ import (
 
 // Сервер держит ограниченный хвост лога: опрос чаще не даёт новых данных.
 const imagePollInterval = 3 * time.Second
+const rolloutWaitLimit = 10 * time.Minute
 
 // Столько опросов подряд может не удаться, прежде чем ожидание сдаётся.
 const imagePollFailures = 5
@@ -83,7 +84,8 @@ options:
                  offline, no synchronization
 
 While waiting, the build log is printed as it arrives. Ctrl-C stops waiting
-but does not cancel the build. When waiting for an image, the exit status is 0 only for a ready image.
+but does not cancel the build. Waits for the reset request report, not for new
+containers to start. Skipped agents do not turn a ready image into a failed build.
 
 example: bro build --pool brood
 `)
@@ -280,12 +282,26 @@ func (c command) waitImage(ctx context.Context, client *clientapi.Client, projec
 	ticker := time.NewTicker(imagePollInterval)
 	defer ticker.Stop()
 	printed, failures := "", 0
+	var rolloutStarted time.Time
 	for {
 		printed = c.printLog(printed, image.Log)
 		switch image.State {
 		case clientapi.ImageReady:
-			fmt.Fprintf(c.out, "image %s ready\n", image.ID)
-			return nil
+			if rolloutStarted.IsZero() {
+				fmt.Fprintf(c.out, "image %s ready\n", image.ID)
+				rolloutStarted = time.Now()
+			}
+			r := image.Rollout
+			if r.State != "running" {
+				if r.State != "" {
+					fmt.Fprintf(c.out, "agent rollout %s: %d requested, %d skipped, %d unconfirmed\n", r.State, r.Requested, r.Skipped, r.Unconfirmed)
+				}
+				return nil
+			}
+			if time.Since(rolloutStarted) >= rolloutWaitLimit {
+				fmt.Fprintln(c.diagnostic, "agent rollout still pending; check bro image list --json before retrying")
+				return nil
+			}
 		case clientapi.ImageFailed:
 			reason := image.Error
 			if reason == "" {
@@ -298,6 +314,9 @@ func (c command) waitImage(ctx context.Context, client *clientapi.Client, projec
 		}
 		select {
 		case <-ctx.Done():
+			if !rolloutStarted.IsZero() {
+				return fmt.Errorf("stopped waiting for the rollout of ready image %s; check bro image list --json", image.ID)
+			}
 			return fmt.Errorf("stopped waiting; the build of image %s continues on the server (see: bro image list)", image.ID)
 		case <-ticker.C:
 		}
@@ -311,6 +330,9 @@ func (c command) waitImage(ctx context.Context, client *clientapi.Client, projec
 			return err
 		default:
 			if failures++; failures >= imagePollFailures {
+				if !rolloutStarted.IsZero() {
+					return fmt.Errorf("image %s is ready but the rollout report is unavailable; check bro image list --json: %w", image.ID, err)
+				}
 				return fmt.Errorf("lost track of image %s, its build may continue on the server: %w", image.ID, err)
 			}
 		}

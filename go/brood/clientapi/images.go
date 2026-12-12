@@ -19,19 +19,28 @@ const (
 	ImageRetired  = "retired"
 )
 
+// ImageRollout counts reset requests, not completed replacements.
+type ImageRollout struct {
+	State       string `json:"state"`
+	Requested   int    `json:"requested"`
+	Skipped     int    `json:"skipped"`
+	Unconfirmed int    `json:"unconfirmed"`
+}
+
 // Image is a project worker image built by the server. Log is the bounded
 // tail of the build output; Error is a one-line reason of a failed build.
 type Image struct {
-	ID        string `json:"id"`
-	Pool      string `json:"pool"`
-	State     string `json:"state"`
-	Snapshot  string `json:"snapshot"`
-	Playbook  string `json:"playbook"`
-	CTID      int64  `json:"ctid"`
-	Error     string `json:"error"`
-	Log       string `json:"log"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	Rollout   ImageRollout `json:"rollout"`
+	ID        string       `json:"id"`
+	Pool      string       `json:"pool"`
+	State     string       `json:"state"`
+	Snapshot  string       `json:"snapshot"`
+	Playbook  string       `json:"playbook"`
+	CTID      int64        `json:"ctid"`
+	Error     string       `json:"error"`
+	Log       string       `json:"log"`
+	CreatedAt string       `json:"created_at"`
+	UpdatedAt string       `json:"updated_at"`
 }
 
 func imagesPath(project string, image ...string) (string, error) {
