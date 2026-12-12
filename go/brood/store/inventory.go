@@ -70,6 +70,16 @@ type Pool struct {
 	UpdatedAt         string
 }
 
+// AgentDiagnostic pairs a stable code with a sanitized public message.
+type AgentDiagnostic struct{ Code, Message string }
+
+// These codes affect reconciliation independently of the displayed message.
+const (
+	CodeTaskFailed   = "task_failed"
+	CodeTaskPending  = "task_pending"
+	CodeCloneRefused = "clone_refused"
+)
+
 // Agent keeps allocation identity and the current durable operation intent.
 // All phases except deleted consume capacity. Deleted rows are retained for audit.
 // Error must be a sanitized public diagnostic; never pass raw provider responses.
@@ -105,6 +115,7 @@ type Agent struct {
 	Stage           string
 	UPID            string
 	Error           string
+	ErrorCode       string
 	Unsent          bool
 	Revision        int64
 	CreatedAt       string
@@ -297,12 +308,12 @@ func poolFits(p Pool, count int64, used, extra Resources) bool {
 	return count <= p.MaxActors && used.CPUMillicores <= p.Resources.CPUMillicores && extra.CPUMillicores <= p.Resources.CPUMillicores-used.CPUMillicores && used.MemoryBytes <= p.Resources.MemoryBytes && extra.MemoryBytes <= p.Resources.MemoryBytes-used.MemoryBytes && used.DiskBytes <= p.Resources.DiskBytes && extra.DiskBytes <= p.Resources.DiskBytes-used.DiskBytes
 }
 
-const agentCols = `uid,name,swarm_id,pool_uid,cluster_identity,template,incarnation,phase,desired,cpu_millicores,memory_bytes,disk_bytes,ctid,owner_nonce,operation_id,operation,upid,error,revision,created_at,updated_at,stage,role,delegator_id,parent_uid,origin,unsent`
+const agentCols = `uid,name,swarm_id,pool_uid,cluster_identity,template,incarnation,phase,desired,cpu_millicores,memory_bytes,disk_bytes,ctid,owner_nonce,operation_id,operation,upid,error,revision,created_at,updated_at,stage,role,delegator_id,parent_uid,origin,unsent,error_code`
 
 func scanAgent(row interface{ Scan(...any) error }) (Agent, error) {
 	var a Agent
 	var template string
-	err := row.Scan(&a.UID, &a.Name, &a.SwarmID, &a.PoolUID, &a.ClusterIdentity, &template, &a.Incarnation, &a.Phase, &a.Desired, &a.Resources.CPUMillicores, &a.Resources.MemoryBytes, &a.Resources.DiskBytes, &a.CTID, &a.OwnerNonce, &a.OperationID, &a.Operation, &a.UPID, &a.Error, &a.Revision, &a.CreatedAt, &a.UpdatedAt, &a.Stage, &a.Role, &a.DelegatorID, &a.ParentUID, &a.Origin, &a.Unsent)
+	err := row.Scan(&a.UID, &a.Name, &a.SwarmID, &a.PoolUID, &a.ClusterIdentity, &template, &a.Incarnation, &a.Phase, &a.Desired, &a.Resources.CPUMillicores, &a.Resources.MemoryBytes, &a.Resources.DiskBytes, &a.CTID, &a.OwnerNonce, &a.OperationID, &a.Operation, &a.UPID, &a.Error, &a.Revision, &a.CreatedAt, &a.UpdatedAt, &a.Stage, &a.Role, &a.DelegatorID, &a.ParentUID, &a.Origin, &a.Unsent, &a.ErrorCode)
 	if err == nil {
 		err = json.Unmarshal([]byte(template), &a.Template)
 	}
@@ -373,12 +384,12 @@ func (s *Store) ReserveAgent(ctx context.Context, a Agent) (Agent, error) {
 		a.Operation = "create"
 		a.Stage = "create"
 		a.UPID = ""
-		a.Error = ""
+		a.Error, a.ErrorCode = "", ""
 		a.Unsent = false
 		a.Revision = 1
 		a.CreatedAt = nowRFC3339()
 		a.UpdatedAt = a.CreatedAt
-		_, err = s.conn(ctx).ExecContext(ctx, `INSERT INTO agents (`+agentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, a.UID, a.Name, a.SwarmID, a.PoolUID, a.ClusterIdentity, encodeJSON(a.Template), a.Incarnation, a.Phase, a.Desired, a.Resources.CPUMillicores, a.Resources.MemoryBytes, a.Resources.DiskBytes, a.CTID, a.OwnerNonce, a.OperationID, a.Operation, a.UPID, a.Error, a.Revision, a.CreatedAt, a.UpdatedAt, a.Stage, a.Role, a.DelegatorID, a.ParentUID, a.Origin, a.Unsent)
+		_, err = s.conn(ctx).ExecContext(ctx, `INSERT INTO agents (`+agentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, a.UID, a.Name, a.SwarmID, a.PoolUID, a.ClusterIdentity, encodeJSON(a.Template), a.Incarnation, a.Phase, a.Desired, a.Resources.CPUMillicores, a.Resources.MemoryBytes, a.Resources.DiskBytes, a.CTID, a.OwnerNonce, a.OperationID, a.Operation, a.UPID, a.Error, a.Revision, a.CreatedAt, a.UpdatedAt, a.Stage, a.Role, a.DelegatorID, a.ParentUID, a.Origin, a.Unsent, a.ErrorCode)
 		if err != nil {
 			return wrapUnique(err, "agent name or CTID")
 		}
@@ -455,6 +466,7 @@ func (s *Store) UpdateAgent(ctx context.Context, a Agent, expected int64) (Agent
 		comparison.Phase = old.Phase
 		comparison.UPID = old.UPID
 		comparison.Error = old.Error
+		comparison.ErrorCode = old.ErrorCode
 		comparison.Unsent = old.Unsent
 		comparison.Revision = old.Revision
 		comparison.UpdatedAt = old.UpdatedAt
@@ -475,7 +487,7 @@ func (s *Store) UpdateAgent(ctx context.Context, a Agent, expected int64) (Agent
 		}
 		a.Revision = expected + 1
 		a.UpdatedAt = nowRFC3339()
-		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET phase=?,upid=?,error=?,unsent=?,revision=?,updated_at=? WHERE uid=?`, a.Phase, a.UPID, a.Error, a.Unsent, a.Revision, a.UpdatedAt, a.UID)
+		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET phase=?,upid=?,error=?,error_code=?,unsent=?,revision=?,updated_at=? WHERE uid=?`, a.Phase, a.UPID, a.Error, a.ErrorCode, a.Unsent, a.Revision, a.UpdatedAt, a.UID)
 		result = a
 		return err
 	})
@@ -557,7 +569,7 @@ func (s *Store) beginAgentOperation(ctx context.Context, uid string, expected in
 		a.Operation = operation
 		a.Desired = desired
 		a.UPID = ""
-		a.Error = ""
+		a.Error, a.ErrorCode = "", ""
 		a.Revision++
 		a.UpdatedAt = nowRFC3339()
 		switch operation {
@@ -568,7 +580,7 @@ func (s *Store) beginAgentOperation(ctx context.Context, uid string, expected in
 		case "start":
 			a.Phase = "provisioning"
 		}
-		updated, err := s.conn(ctx).ExecContext(ctx, `UPDATE agents SET template=json_remove(template,'$.RolloutURI'),operation_id=?,operation=?,desired=?,upid='',error=?,unsent=?,revision=?,updated_at=?,incarnation=?,phase=?,stage=? WHERE uid=?`, a.OperationID, a.Operation, a.Desired, a.Error, a.Unsent, a.Revision, a.UpdatedAt, a.Incarnation, a.Phase, a.Stage, uid)
+		updated, err := s.conn(ctx).ExecContext(ctx, `UPDATE agents SET template=json_remove(template,'$.RolloutURI'),operation_id=?,operation=?,desired=?,upid='',error=?,error_code=?,unsent=?,revision=?,updated_at=?,incarnation=?,phase=?,stage=? WHERE uid=?`, a.OperationID, a.Operation, a.Desired, a.Error, a.ErrorCode, a.Unsent, a.Revision, a.UpdatedAt, a.Incarnation, a.Phase, a.Stage, uid)
 		if err != nil {
 			return err
 		}
@@ -616,7 +628,7 @@ func (s *Store) ConfirmAgentDeleted(ctx context.Context, uid string, expected in
 		a.Unsent = false
 		a.Revision++
 		a.UpdatedAt = nowRFC3339()
-		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET phase='deleted',stage='done',error=?,unsent=?,revision=?,updated_at=? WHERE uid=?`, a.Error, a.Unsent, a.Revision, a.UpdatedAt, uid)
+		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET phase='deleted',stage='done',error=?,error_code=?,unsent=?,revision=?,updated_at=? WHERE uid=?`, a.Error, a.ErrorCode, a.Unsent, a.Revision, a.UpdatedAt, uid)
 		result = a
 		return err
 	})
@@ -675,7 +687,7 @@ func (s *Store) ConfirmAgentStage(ctx context.Context, uid string, expected int6
 		if observed == "absent" {
 			a.Phase = "error"
 		}
-		a.Error = ""
+		a.Error, a.ErrorCode = "", ""
 		a.Unsent = cleanup && observed == "stopped"
 		return nil
 	})
@@ -726,7 +738,7 @@ func (s *Store) ConfirmAgentReset(ctx context.Context, uid string, expected int6
 			a.Stage = "create"
 			a.Phase = "provisioning"
 			a.UPID = ""
-			a.Error = ""
+			a.Error, a.ErrorCode = "", ""
 			return nil
 		})
 		if err != nil {
@@ -768,7 +780,7 @@ func (s *Store) changeAgentStage(ctx context.Context, uid string, expected int64
 		}
 		a.Revision++
 		a.UpdatedAt = nowRFC3339()
-		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET stage=?,phase=?,upid=?,error=?,unsent=?,incarnation=?,owner_nonce=?,revision=?,updated_at=? WHERE uid=?`, a.Stage, a.Phase, a.UPID, a.Error, a.Unsent, a.Incarnation, a.OwnerNonce, a.Revision, a.UpdatedAt, uid)
+		_, err = s.conn(ctx).ExecContext(ctx, `UPDATE agents SET stage=?,phase=?,upid=?,error=?,error_code=?,unsent=?,incarnation=?,owner_nonce=?,revision=?,updated_at=? WHERE uid=?`, a.Stage, a.Phase, a.UPID, a.Error, a.ErrorCode, a.Unsent, a.Incarnation, a.OwnerNonce, a.Revision, a.UpdatedAt, uid)
 		result = a
 		return err
 	})
@@ -780,14 +792,14 @@ func (s *Store) changeAgentStage(ctx context.Context, uid string, expected int64
 // the stage waits with Phase=stopped, Unsent and diagnostic, and
 // the caller may submit it again. Only a failure that proves nothing was
 // submitted may call this; a lost reply or an unrecorded UPID must not.
-func (s *Store) MarkAgentDeleteUnsent(ctx context.Context, uid string, expected int64, operationID, diagnostic string) (Agent, error) {
+func (s *Store) MarkAgentDeleteUnsent(ctx context.Context, uid string, expected int64, operationID string, diagnostic AgentDiagnostic) (Agent, error) {
 	return s.changeAgentStage(ctx, uid, expected, operationID, "delete", func(a *Agent) error {
 		if a.UPID != "" || (a.Operation != "delete" && a.Operation != "reset") {
 			return fmt.Errorf("delete stage without a bound task is required")
 		}
 		a.Phase = "stopped"
 		a.Unsent = true
-		a.Error = diagnostic
+		a.Error, a.ErrorCode = diagnostic.Message, diagnostic.Code
 		return nil
 	})
 }
@@ -806,7 +818,7 @@ func (s *Store) ReopenAgentStop(ctx context.Context, uid string, expected int64,
 		a.Stage = "stop"
 		a.Unsent = false
 		a.Phase = "running"
-		a.Error = ""
+		a.Error, a.ErrorCode = "", ""
 		return nil
 	})
 }

@@ -25,6 +25,8 @@ import (
 // агента, его настройки и systemd-юнит и запускает сервис. Дальше агент сам
 // подключается к relay и сам обновляет свой runtime с сервера.
 
+var errInstallStep = errors.New("agent installation failed")
+
 const (
 	agentBinaryPath = "/usr/local/bin/brood-guest"
 	agentEnvPath    = "/etc/brood/agent.env"
@@ -186,7 +188,7 @@ func (m *provider) installAgent(ctx context.Context, client proxmoxAPI, a store.
 			if ctx.Err() != nil {
 				return errAgentWaiting
 			}
-			return fmt.Errorf("agent installation failed at: %s", step.what)
+			return fmt.Errorf("%w at: %s", errInstallStep, step.what)
 		}
 	}
 	m.agentInstalled.Store(a.UID, a.OperationID)
