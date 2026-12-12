@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"time"
 
 	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/proxmox/relay"
@@ -77,18 +78,32 @@ func (s *Server) rolloutAfterBuild(userID string, image store.ProjectImage, keep
 }
 
 func (s *Server) rolloutImage(ctx context.Context, userID, imageID, poolUID string, buildLog *imageLog) {
-	log := func(format string, args ...any) {
-		buildLog.printf(format, args...)
-		_ = s.store.SetProjectImageLog(ctx, imageID, buildLog.text())
+	report := store.ImageRollout{State: "running"}
+	save := func() bool {
+		durable, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer done()
+		if err := s.store.SaveImageRollout(durable, imageID, report, buildLog.text()); err != nil {
+			requestLogger(ctx).Error("could not save image rollout", "image", imageID, "err", err)
+			return false
+		}
+		return true
 	}
+	defer func() {
+		if ctx.Err() != nil || report.State == "running" {
+			report.State = "interrupted"
+		}
+		save()
+	}()
 	agents, err := s.store.ImageRolloutCandidates(ctx, imageID)
 	if err != nil {
-		log("== rollout not started: could not list agents\n")
+		report.State = "failed"
+		buildLog.printf("== rollout not started: could not list agents\n")
 		return
 	}
 	pool, err := s.store.GetPool(ctx, poolUID)
 	if err != nil {
-		log("== rollout not started: the pool is unavailable\n")
+		report.State = "failed"
+		buildLog.printf("== rollout not started: the pool is unavailable\n")
 		return
 	}
 	for _, a := range agents {
@@ -97,16 +112,25 @@ func (s *Server) rolloutImage(ctx context.Context, userID, imageID, poolUID stri
 		}
 		sw, err := s.app.GetSwarm(ctx, userID, a.SwarmID)
 		if err != nil {
-			log("== rollout skipped: swarm unavailable to the build requester\n")
+			report.Skipped++
+			buildLog.printf("== rollout skipped: swarm unavailable to the build requester\n")
+			if !save() {
+				return
+			}
 			continue
 		}
 		op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, actor: a, name: a.Name, action: "reset", rolloutImage: imageID}
 		err = s.admitWorkload(ctx, userID, sw.ID, op)
 		if err == nil {
 			if detail := op.saved.Error; detail != "" {
-				log("== %s/%s: reset requested; check the agent: %s\n", sw.Name, a.Name, detail)
+				report.Unconfirmed++
+				buildLog.printf("== %s/%s: reset requested; check the agent: %s\n", sw.Name, a.Name, detail)
 			} else {
-				log("== %s/%s: reset requested\n", sw.Name, a.Name)
+				report.Requested++
+				buildLog.printf("== %s/%s: reset requested\n", sw.Name, a.Name)
+			}
+			if !save() {
+				return
 			}
 			continue
 		}
@@ -131,7 +155,17 @@ func (s *Server) rolloutImage(ctx context.Context, userID, imageID, poolUID stri
 		outcome := "skipped"
 		if op.intent.UID != "" {
 			outcome = "reset requested; check the agent"
+			report.Unconfirmed++
+		} else {
+			report.Skipped++
 		}
-		log("== %s/%s: %s: %s\n", sw.Name, a.Name, outcome, reason)
+		buildLog.printf("== %s/%s: %s: %s\n", sw.Name, a.Name, outcome, reason)
+		if !save() {
+			return
+		}
+	}
+	report.State = "completed"
+	if report.Skipped > 0 || report.Unconfirmed > 0 {
+		report.State = "partial"
 	}
 }

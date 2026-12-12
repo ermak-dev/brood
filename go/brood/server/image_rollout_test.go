@@ -139,10 +139,16 @@ func TestReadyBuildAdmitsOnlySafeResets(t *testing.T) {
 			t.Fatal(im)
 		}
 		if keep {
+			if im.Rollout.State != "disabled" {
+				t.Fatalf("keep: %+v", im.Rollout)
+			}
 			if len(pve.stops) != 0 {
 				t.Fatal(pve.stops)
 			}
 			continue
+		}
+		if im.Rollout.State != "partial" || im.Rollout.Requested != 1 || im.Rollout.Skipped != 5 || im.Rollout.Unconfirmed != 0 {
+			t.Fatalf("rollout: %+v", im.Rollout)
 		}
 		if !slices.Equal(pve.stops, []proxmox.OwnedCT{want}) {
 			t.Fatalf("stops: %v, log: %s", pve.stops, im.Log)

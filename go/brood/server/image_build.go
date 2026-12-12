@@ -34,16 +34,17 @@ const (
 )
 
 type imageJSON struct {
-	ID        string `json:"id"`
-	Pool      string `json:"pool"`
-	State     string `json:"state"`
-	Snapshot  string `json:"snapshot"`
-	Playbook  string `json:"playbook"`
-	CTID      int    `json:"ctid"`
-	Error     string `json:"error"`
-	Log       string `json:"log"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	Rollout   store.ImageRollout `json:"rollout"`
+	ID        string             `json:"id"`
+	Pool      string             `json:"pool"`
+	State     string             `json:"state"`
+	Snapshot  string             `json:"snapshot"`
+	Playbook  string             `json:"playbook"`
+	CTID      int                `json:"ctid"`
+	Error     string             `json:"error"`
+	Log       string             `json:"log"`
+	CreatedAt string             `json:"created_at"`
+	UpdatedAt string             `json:"updated_at"`
 }
 
 func (s *Server) mountProjectImages() {
@@ -58,7 +59,7 @@ func (s *Server) imageJSON(ctx context.Context, i store.ProjectImage) imageJSON 
 	if p, err := s.store.GetPool(ctx, i.PoolUID); err == nil {
 		pool = p.Name
 	}
-	return imageJSON{ID: i.ID, Pool: pool, State: i.State, Snapshot: i.Snapshot, Playbook: i.Playbook, CTID: i.CTID, Error: i.Error, Log: i.Log, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
+	return imageJSON{Rollout: i.Rollout, ID: i.ID, Pool: pool, State: i.State, Snapshot: i.Snapshot, Playbook: i.Playbook, CTID: i.CTID, Error: i.Error, Log: i.Log, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
 
 // imageProject пропускает участника проекта и администратора; чужой проект
@@ -419,8 +420,7 @@ func (b *imageBuild) saveLog(ctx context.Context, text string) {
 	}
 }
 
-// bro build прекращает опрос при первом конечном состоянии. Публикуем его
-// вместе с хвостом журнала, с отдельным от очистки сроком.
+// Готовность, начало обхода и журнал должны стать видимы одновременно.
 func (b *imageBuild) finish(ctx context.Context, state, reason string) bool {
 	const ready = "== image ready\n"
 	text := b.log.text()
@@ -435,7 +435,14 @@ func (b *imageBuild) finish(ctx context.Context, state, reason string) bool {
 		if err := st.SetProjectImageLog(tx, b.image.ID, text); err != nil {
 			return err
 		}
-		return st.FinishProjectImage(tx, b.image.ID, state, reason)
+		if err := st.FinishProjectImage(tx, b.image.ID, state, reason); err != nil || state != "ready" {
+			return err
+		}
+		rollout := store.ImageRollout{State: "disabled"}
+		if b.onReady != nil {
+			rollout.State = "running"
+		}
+		return st.SaveImageRollout(tx, b.image.ID, rollout, text)
 	})
 	done()
 	if err != nil {

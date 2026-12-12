@@ -22,8 +22,21 @@ const projectImageSchema = `CREATE TABLE project_images (
     error TEXT NOT NULL DEFAULT '',
     log TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    rollout_state TEXT NOT NULL DEFAULT '' CHECK (rollout_state IN ('','running','disabled','completed','partial','failed','interrupted')),
+    rollout_requested INTEGER NOT NULL DEFAULT 0 CHECK (rollout_requested >= 0),
+    rollout_skipped INTEGER NOT NULL DEFAULT 0 CHECK (rollout_skipped >= 0),
+    rollout_unconfirmed INTEGER NOT NULL DEFAULT 0 CHECK (rollout_unconfirmed >= 0)
 )`
+
+// ImageRollout reports reset requests, not completed container replacements.
+// An empty state means that no report is available for this build.
+type ImageRollout struct {
+	State       string `json:"state"`
+	Requested   int    `json:"requested"`
+	Skipped     int    `json:"skipped"`
+	Unconfirmed int    `json:"unconfirmed"`
+}
 
 // ProjectImage is one build of a project's worker image in a pool. CTID and
 // OwnerNonce identify the owned PVE container that becomes the template.
@@ -40,13 +53,16 @@ type ProjectImage struct {
 	Log        string
 	CreatedAt  string
 	UpdatedAt  string
+	Rollout    ImageRollout
 }
 
-const projectImageCols = `id,project_id,pool_uid,ctid,owner_nonce,state,snapshot,playbook,error,log,created_at,updated_at`
+const buildCols = `id,project_id,pool_uid,ctid,owner_nonce,state,snapshot,playbook,error,log,created_at,updated_at`
+
+const projectImageCols = buildCols + `,rollout_state,rollout_requested,rollout_skipped,rollout_unconfirmed`
 
 func scanProjectImage(row interface{ Scan(...any) error }) (ProjectImage, error) {
 	var i ProjectImage
-	err := row.Scan(&i.ID, &i.ProjectID, &i.PoolUID, &i.CTID, &i.OwnerNonce, &i.State, &i.Snapshot, &i.Playbook, &i.Error, &i.Log, &i.CreatedAt, &i.UpdatedAt)
+	err := row.Scan(&i.ID, &i.ProjectID, &i.PoolUID, &i.CTID, &i.OwnerNonce, &i.State, &i.Snapshot, &i.Playbook, &i.Error, &i.Log, &i.CreatedAt, &i.UpdatedAt, &i.Rollout.State, &i.Rollout.Requested, &i.Rollout.Skipped, &i.Rollout.Unconfirmed)
 	return i, err
 }
 
@@ -61,6 +77,7 @@ func (s *Store) CreateProjectImage(ctx context.Context, i ProjectImage) (Project
 		return ProjectImage{}, errors.New("project image identity, container, snapshot and playbook are required")
 	}
 	i.State, i.CreatedAt = "building", nowRFC3339()
+	i.Rollout = ImageRollout{}
 	i.UpdatedAt = i.CreatedAt
 	err := s.WithTx(ctx, func(ctx context.Context) error {
 		var busy bool
@@ -70,7 +87,7 @@ func (s *Store) CreateProjectImage(ctx context.Context, i ProjectImage) (Project
 		if busy {
 			return ErrProjectImageBusy
 		}
-		_, err := s.conn(ctx).ExecContext(ctx, `INSERT INTO project_images (`+projectImageCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, i.ID, i.ProjectID, i.PoolUID, i.CTID, i.OwnerNonce, i.State, i.Snapshot, i.Playbook, "", "", i.CreatedAt, i.UpdatedAt)
+		_, err := s.conn(ctx).ExecContext(ctx, `INSERT INTO project_images (`+buildCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, i.ID, i.ProjectID, i.PoolUID, i.CTID, i.OwnerNonce, i.State, i.Snapshot, i.Playbook, "", "", i.CreatedAt, i.UpdatedAt)
 		return err
 	})
 	return i, err
@@ -156,11 +173,30 @@ func (s *Store) FinishProjectImage(ctx context.Context, id, state, reason string
 	})
 }
 
-// FailBuildingProjectImages marks builds interrupted by a server stop as
-// failed. Call only during exclusive server startup.
+// SaveImageRollout persists the matching log and counters in a single write.
+func (s *Store) SaveImageRollout(ctx context.Context, id string, r ImageRollout, log string) error {
+	res, err := s.conn(ctx).ExecContext(ctx, `UPDATE project_images SET rollout_state=?,rollout_requested=?,rollout_skipped=?,rollout_unconfirmed=?,log=?,updated_at=? WHERE id=? AND state IN ('ready','retired') AND rollout_state IN ('','running')`, r.State, r.Requested, r.Skipped, r.Unconfirmed, log, nowRFC3339(), id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return ErrRevisionConflict
+	}
+	return nil
+}
+
+// FailBuildingProjectImages ends abandoned builds and rollout passes on startup.
+// Reset intents may already have committed; never replay the pass automatically.
 func (s *Store) FailBuildingProjectImages(ctx context.Context) error {
-	_, err := s.conn(ctx).ExecContext(ctx, `UPDATE project_images SET state='failed', error='the server stopped during the build', updated_at=? WHERE state='building'`, nowRFC3339())
-	return err
+	return s.WithTx(ctx, func(tx context.Context) error {
+		if _, err := s.conn(tx).ExecContext(tx, `UPDATE project_images SET state='failed', error='the server stopped during the build', updated_at=? WHERE state='building'`, nowRFC3339()); err != nil {
+			return err
+		}
+		_, err := s.conn(tx).ExecContext(tx, `UPDATE project_images SET rollout_state='interrupted', updated_at=? WHERE rollout_state='running'`, nowRFC3339())
+		return err
+	})
 }
 
 const imageRolloutEligible = `json_extract(template,'$.URI') <> ?
