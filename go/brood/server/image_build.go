@@ -257,8 +257,19 @@ func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, dig
 	upid, err := client.Create(ctx, spec)
 	m.lifecycle.Unlock()
 	if err != nil {
-		_ = m.server.store.FinishProjectImage(context.WithoutCancel(ctx), image.ID, "failed", "the build container was not created: "+providerError(err))
-		return store.ProjectImage{}, &imageRefusal{detail: "the build container was not created: " + providerError(err)}
+		detail := "Proxmox did not confirm creation of the image build container. The container may exist. brood will not repeat the request. Check the task and container ownership in Proxmox before deleting the image or rebuilding."
+		if unsent(upid, err) {
+			detail = "The build container was not created. Check the Proxmox connection and pool settings before retrying."
+			if errors.Is(err, proxmox.ErrPermission) {
+				detail = "The build container was not created because the brood API token lacks a permission. Ask an administrator to check its roles in Proxmox."
+			}
+		}
+		durable, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if finishErr := m.server.store.FinishProjectImage(durable, image.ID, "failed", detail); finishErr != nil {
+			detail += " brood could not confirm saving the build result. The image may still be marked as building. Ask an administrator to check the database and image status before retrying."
+		}
+		return store.ProjectImage{}, &imageRefusal{detail: detail}
 	}
 	build := &imageBuild{provider: m, client: client, image: image, snapshot: snapshot, binary: binary, userID: userID, keepAgents: keepAgents}
 	m.workers.Add(1)
