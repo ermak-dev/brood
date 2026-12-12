@@ -462,20 +462,41 @@ func (m *provider) launch(ctx context.Context, client proxmoxAPI, a store.Agent)
 	return m.recordTask(ctx, a, upid, err)
 }
 
+const reconcilePoolLimit = 4
+
 func (m *provider) reconcileOnce(parent context.Context) {
-	actors, err := m.server.store.ListAgents(parent, "")
+	agents, err := m.server.store.ListAgents(parent, "")
 	if err != nil {
 		return
 	}
-	for _, a := range actors {
-		if parent.Err() != nil {
-			return
+	// Один проход на пул сохраняет порядок агентов. В очереди только индексы:
+	// не копируем записи и не занимаем все места ожиданием одного пула.
+	pools := make(map[string][]int)
+	for i := range agents {
+		a := &agents[i]
+		if a.Phase != "deleted" {
+			pools[a.PoolUID] = append(pools[a.PoolUID], i)
 		}
-		if a.Phase == "deleted" {
-			continue
-		}
-		m.reconcilePass(parent, a)
 	}
+	queue := make(chan []int, len(pools))
+	for _, group := range pools {
+		queue <- group
+	}
+	close(queue)
+	var passes sync.WaitGroup
+	for range min(reconcilePoolLimit, len(pools)) {
+		passes.Go(func() {
+			for group := range queue {
+				for _, i := range group {
+					if parent.Err() != nil {
+						return
+					}
+					m.reconcilePass(parent, agents[i])
+				}
+			}
+		})
+	}
+	passes.Wait()
 }
 
 // reconcilePass — один проход reconcile актора a со своим сроком; ошибка
