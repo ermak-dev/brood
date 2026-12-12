@@ -42,7 +42,7 @@ func finalizationBuildAt(t *testing.T, path string) *imageBuild {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &imageBuild{provider: &provider{server: &Server{store: st}}, image: im, client: &cleanupTimeoutPVE{}}
+	return &imageBuild{store: st, image: im, client: &cleanupTimeoutPVE{}}
 }
 
 // Ошибка: истечение срока очистки навсегда блокирует следующую сборку.
@@ -54,7 +54,7 @@ func TestImageCleanupTimeoutReleasesBuild(t *testing.T) {
 		b := newFinalizationBuild(t)
 		ctx := t.Context()
 		b.run(ctx, "create")
-		st := b.provider.server.store
+		st := b.store
 		im, err := st.ProjectImageByID(ctx, b.image.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func TestImageCleanupOwnership(t *testing.T) {
 	b := newFinalizationBuild(t)
 	b.client = &cleanupOwnershipPVE{}
 	b.run(t.Context(), "create")
-	im, err := b.provider.server.store.ProjectImageByID(t.Context(), b.image.ID)
+	im, err := b.store.ProjectImageByID(t.Context(), b.image.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +121,9 @@ func TestImageFirstTerminalLog(t *testing.T) {
 				b.client = &cleanupOwnershipPVE{}
 				b.run(t.Context(), "create")
 			} else {
-				b.keepAgents = true
 				b.publishReady(t.Context())
 			}
-			im, err := b.provider.server.store.ProjectImageByID(t.Context(), b.image.ID)
+			im, err := b.store.ProjectImageByID(t.Context(), b.image.ID)
 			if err != nil || im.State != state {
 				t.Fatalf("state=%s log=%q err=%v", im.State, im.Log, err)
 			}
@@ -138,8 +137,9 @@ func TestImageFirstTerminalLog(t *testing.T) {
 func TestImageFinalLogRejected(t *testing.T) {
 	b := buildWithTrigger(t, `CREATE TRIGGER reject_log BEFORE UPDATE OF log ON project_images
 		WHEN instr(NEW.log,'== image ready')>0 BEGIN SELECT raise(ABORT,'log rejected'); END`)
+	b.onReady = func(context.Context, *imageLog) { t.Fatal("rollout after failed log transaction") }
 	b.publishReady(t.Context())
-	im, err := b.provider.server.store.ProjectImageByID(t.Context(), b.image.ID)
+	im, err := b.store.ProjectImageByID(t.Context(), b.image.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,10 +151,11 @@ func TestImageFinalLogRejected(t *testing.T) {
 func TestImageReadyRejected(t *testing.T) {
 	b := newFinalizationBuild(t)
 	ctx := t.Context()
-	st := b.provider.server.store
+	st := b.store
 	if err := st.FinishProjectImage(ctx, b.image.ID, "failed", "interrupted"); err != nil {
 		t.Fatal(err)
 	}
+	b.onReady = func(context.Context, *imageLog) { t.Fatal("rollout after rejected state transition") }
 	b.publishReady(ctx)
 	im, err := st.ProjectImageByID(ctx, b.image.ID)
 	if err != nil {
@@ -162,5 +163,21 @@ func TestImageReadyRejected(t *testing.T) {
 	}
 	if im.State != "failed" || strings.Contains(im.Log, "image ready") || !strings.Contains(im.Log, "could not save") || strings.Contains(im.Log, "rollout") {
 		t.Fatalf("state=%s log=%q", im.State, im.Log)
+	}
+}
+
+func TestImageReadyAfterCommit(t *testing.T) {
+	b := newFinalizationBuild(t)
+	calls := 0
+	b.onReady = func(ctx context.Context, log *imageLog) {
+		calls++
+		got, err := b.store.ProjectImageByID(ctx, b.image.ID)
+		if err != nil || got.State != "ready" || got.Log != log.text() || !strings.Contains(got.Log, "image ready") {
+			t.Fatalf("publication before commit: %+v %v", got, err)
+		}
+	}
+	b.publishReady(t.Context())
+	if calls != 1 {
+		t.Fatalf("ready callback count: %d", calls)
 	}
 }

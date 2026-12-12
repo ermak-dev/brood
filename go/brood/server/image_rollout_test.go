@@ -131,7 +131,7 @@ func TestReadyBuildAdmitsOnlySafeResets(t *testing.T) {
 		id := store.NewID()
 		im, err := st.CreateProjectImage(ctx, store.ProjectImage{ID: id, ProjectID: "project", PoolUID: p.UID, CTID: 500, OwnerNonce: id, Snapshot: id, Playbook: "brood.yaml"})
 		must(err)
-		b := imageBuild{image: im, userID: "owner", keepAgents: keep, provider: m}
+		b := imageBuild{image: im, store: st, onReady: s.rolloutAfterBuild("owner", im, keep)}
 		b.publishReady(ctx)
 		im, err = st.ProjectImageByID(ctx, id)
 		must(err)

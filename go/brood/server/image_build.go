@@ -271,7 +271,11 @@ func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, dig
 		}
 		return store.ProjectImage{}, &imageRefusal{detail: detail}
 	}
-	build := &imageBuild{provider: m, client: client, image: image, snapshot: snapshot, binary: binary, userID: userID, keepAgents: keepAgents}
+	build := &imageBuild{
+		store: m.server.store, identity: m.identity, client: client,
+		image: image, snapshot: snapshot, binary: binary,
+		onReady: m.server.rolloutAfterBuild(userID, image, keepAgents),
+	}
 	m.workers.Add(1)
 	go func() {
 		defer m.workers.Done()
@@ -341,14 +345,14 @@ func destroyImageContainer(ctx context.Context, client proxmoxAPI, image store.P
 }
 
 type imageBuild struct {
-	provider   *provider
-	client     proxmoxAPI
-	image      store.ProjectImage
-	snapshot   *os.File
-	binary     []byte
-	userID     string
-	keepAgents bool
-	log        imageLog
+	store    *store.Store
+	identity *sshboot.Identity
+	client   proxmoxAPI
+	image    store.ProjectImage
+	snapshot *os.File
+	binary   []byte
+	onReady  func(context.Context, *imageLog)
+	log      imageLog
 }
 
 // run ведёт сборку до ready или failed. Неуспешная сборка убирает свой
@@ -410,7 +414,7 @@ func (b *imageBuild) run(parent context.Context, createTask string) {
 func (b *imageBuild) saveLog(ctx context.Context, text string) {
 	durable, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer done()
-	if err := b.provider.server.store.SetProjectImageLog(durable, b.image.ID, text); err != nil {
+	if err := b.store.SetProjectImageLog(durable, b.image.ID, text); err != nil {
 		requestLogger(ctx).Error("could not save image build log", "image", b.image.ID, "err", err)
 	}
 }
@@ -425,7 +429,7 @@ func (b *imageBuild) finish(ctx context.Context, state, reason string) bool {
 		final.printf(ready)
 		text = final.text()
 	}
-	st := b.provider.server.store
+	st := b.store
 	durable, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	err := st.WithTx(durable, func(tx context.Context) error {
 		if err := st.SetProjectImageLog(tx, b.image.ID, text); err != nil {
@@ -447,8 +451,8 @@ func (b *imageBuild) finish(ctx context.Context, state, reason string) bool {
 }
 
 func (b *imageBuild) publishReady(ctx context.Context) {
-	if b.finish(ctx, "ready", "") && !b.keepAgents {
-		b.rollout(ctx)
+	if b.finish(ctx, "ready", "") && b.onReady != nil {
+		b.onReady(ctx, &b.log)
 	}
 }
 
@@ -520,7 +524,7 @@ func (b *imageBuild) connect(ctx context.Context) (*sshboot.Session, error) {
 		addresses, err := b.client.Addresses(ctx, b.image.CTID)
 		if err == nil && len(addresses) > 0 {
 			step, cancel := context.WithTimeout(ctx, 40*time.Second)
-			session, err := sshboot.Dial(step, b.provider.identity, sshboot.Target{Addr: netip.AddrPortFrom(addresses[0], 22)})
+			session, err := sshboot.Dial(step, b.identity, sshboot.Target{Addr: netip.AddrPortFrom(addresses[0], 22)})
 			cancel()
 			if err == nil {
 				return session, nil
