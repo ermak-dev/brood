@@ -69,18 +69,24 @@ func (m *provider) checkRolloutWork(ctx context.Context, a store.Agent) error {
 	return rolloutProof(status)
 }
 
-func (b *imageBuild) rollout(ctx context.Context) {
-	s := b.provider.server
-	log := func(format string, args ...any) {
-		b.log.printf(format, args...)
-		_ = s.store.SetProjectImageLog(ctx, b.image.ID, b.log.text())
+func (s *Server) rolloutAfterBuild(userID string, image store.ProjectImage, keepAgents bool) func(context.Context, *imageLog) {
+	if keepAgents {
+		return nil
 	}
-	agents, err := s.store.ImageRolloutCandidates(ctx, b.image.ID)
+	return func(ctx context.Context, log *imageLog) { s.rolloutImage(ctx, userID, image.ID, image.PoolUID, log) }
+}
+
+func (s *Server) rolloutImage(ctx context.Context, userID, imageID, poolUID string, buildLog *imageLog) {
+	log := func(format string, args ...any) {
+		buildLog.printf(format, args...)
+		_ = s.store.SetProjectImageLog(ctx, imageID, buildLog.text())
+	}
+	agents, err := s.store.ImageRolloutCandidates(ctx, imageID)
 	if err != nil {
 		log("== rollout not started: could not list agents\n")
 		return
 	}
-	pool, err := s.store.GetPool(ctx, b.image.PoolUID)
+	pool, err := s.store.GetPool(ctx, poolUID)
 	if err != nil {
 		log("== rollout not started: the pool is unavailable\n")
 		return
@@ -89,13 +95,13 @@ func (b *imageBuild) rollout(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		sw, err := s.app.GetSwarm(ctx, b.userID, a.SwarmID)
+		sw, err := s.app.GetSwarm(ctx, userID, a.SwarmID)
 		if err != nil {
 			log("== rollout skipped: swarm unavailable to the build requester\n")
 			continue
 		}
-		op := &workloadOperation{server: s, context: ctx, userID: b.userID, swarm: sw, pool: pool, actor: a, name: a.Name, action: "reset", rolloutImage: b.image.ID}
-		err = s.admitWorkload(ctx, b.userID, sw.ID, op)
+		op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, actor: a, name: a.Name, action: "reset", rolloutImage: imageID}
+		err = s.admitWorkload(ctx, userID, sw.ID, op)
 		if err == nil {
 			if detail := op.saved.Error; detail != "" {
 				log("== %s/%s: reset requested; check the agent: %s\n", sw.Name, a.Name, detail)
