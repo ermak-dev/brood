@@ -342,7 +342,6 @@ type imageBuild struct {
 func (b *imageBuild) run(parent context.Context, createTask string) {
 	ctx, cancel := context.WithTimeout(parent, imageBuildTimeout)
 	defer cancel()
-	st := b.provider.server.store
 	flushed := make(chan struct{})
 	stop := make(chan struct{})
 	go func() {
@@ -355,7 +354,7 @@ func (b *imageBuild) run(parent context.Context, createTask string) {
 				return
 			case <-ticker.C:
 				if text, changed := b.log.take(); changed {
-					_ = st.SetProjectImageLog(context.WithoutCancel(ctx), b.image.ID, text)
+					b.saveLog(ctx, text)
 				}
 			}
 		}
@@ -363,8 +362,6 @@ func (b *imageBuild) run(parent context.Context, createTask string) {
 	err := b.build(ctx, createTask)
 	close(stop)
 	<-flushed
-	durable, done := context.WithTimeout(context.WithoutCancel(parent), 2*time.Minute)
-	defer done()
 	if err != nil {
 		reason := err.Error()
 		if parent.Err() != nil {
@@ -373,21 +370,70 @@ func (b *imageBuild) run(parent context.Context, createTask string) {
 			reason = "the build exceeded its time limit"
 		}
 		b.log.printf("== build failed: %s\n", reason)
-		_ = destroyImageContainer(durable, b.client, b.image)
-		_ = st.SetProjectImageLog(durable, b.image.ID, b.log.text())
-		_ = st.FinishProjectImage(durable, b.image.ID, "failed", reason)
+		cleanup, done := context.WithTimeout(context.WithoutCancel(parent), 2*time.Minute)
+		if err := destroyImageContainer(cleanup, b.client, b.image); err != nil {
+			detail := "cleanup failed"
+			switch {
+			case errors.Is(err, context.DeadlineExceeded) || cleanup.Err() != nil:
+				detail = "cleanup timed out"
+			case errors.Is(err, proxmox.ErrOwnership):
+				detail = "cleanup failed: container ownership could not be verified"
+			case errors.Is(err, proxmox.ErrPermission):
+				detail = "cleanup failed: Proxmox denied permission"
+			case errors.Is(err, proxmox.ErrUncertain):
+				detail = "cleanup failed: the operation outcome is unknown"
+			}
+			b.log.printf("== build container %s; check the task log and whether the container still exists in Proxmox\n", detail)
+			requestLogger(parent).Error("image build cleanup failed", "image", b.image.ID, "detail", detail)
+		}
+		done()
+		b.finish(parent, "failed", reason)
 		return
 	}
 	b.publishReady(parent)
 }
 
-func (b *imageBuild) publishReady(ctx context.Context) {
+func (b *imageBuild) saveLog(ctx context.Context, text string) {
 	durable, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer done()
+	if err := b.provider.server.store.SetProjectImageLog(durable, b.image.ID, text); err != nil {
+		requestLogger(ctx).Error("could not save image build log", "image", b.image.ID, "err", err)
+	}
+}
+
+// bro build прекращает опрос при первом конечном состоянии. Публикуем его
+// вместе с хвостом журнала, с отдельным от очистки сроком.
+func (b *imageBuild) finish(ctx context.Context, state, reason string) bool {
+	const ready = "== image ready\n"
+	text := b.log.text()
+	if state == "ready" {
+		final := imageLog{buf: []byte(text)}
+		final.printf(ready)
+		text = final.text()
+	}
 	st := b.provider.server.store
-	b.log.printf("== image ready\n")
-	_ = st.SetProjectImageLog(durable, b.image.ID, b.log.text())
-	if err := st.FinishProjectImage(durable, b.image.ID, "ready", ""); err == nil && !b.keepAgents {
+	durable, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	err := st.WithTx(durable, func(tx context.Context) error {
+		if err := st.SetProjectImageLog(tx, b.image.ID, text); err != nil {
+			return err
+		}
+		return st.FinishProjectImage(tx, b.image.ID, state, reason)
+	})
+	done()
+	if err != nil {
+		requestLogger(ctx).Error("could not save image build result", "image", b.image.ID, "state", state, "err", err)
+		b.log.printf("== could not save the build result (%s); check the image state and server log\n", state)
+		b.saveLog(ctx, b.log.text())
+		return false
+	}
+	if state == "ready" {
+		b.log.printf(ready)
+	}
+	return true
+}
+
+func (b *imageBuild) publishReady(ctx context.Context) {
+	if b.finish(ctx, "ready", "") && !b.keepAgents {
 		b.rollout(ctx)
 	}
 }
