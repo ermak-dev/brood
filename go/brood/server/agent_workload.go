@@ -273,9 +273,10 @@ func (o *workloadOperation) Apply() error {
 		// ожидание, а не неизвестный исход. Незапрошенные stop и delete
 		// (#277) тоже задачи не держат, но их изменение уже идёт, и любое
 		// другое ждёт саму остановку или удаление.
-		waiting := startNotRequested(a)
+		pending := unsubmittedStage(a)
+		waiting := pending == submitStart
 		cancels := o.action == "stop" || o.action == "delete" || o.action == "reset"
-		if notRequested(a) && !(waiting && cancels) {
+		if pending != noSubmission && !(waiting && cancels) {
 			return newWaitingRefusal(o.action, a)
 		}
 		// Stop/start/reset require a reconciled task slot, not merely a terminal

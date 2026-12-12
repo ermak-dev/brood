@@ -81,10 +81,10 @@ type agentJSON struct {
 // CT работает лишь до запроса. Незапрошенный Delete (#277) — то же
 // удаление, что запрошенный. Хранимая phase остаётся наблюдением CT.
 func agentPhase(a store.Agent) string {
-	switch {
-	case stopNotRequested(a):
+	switch unsubmittedStage(a) {
+	case submitStop:
 		return stopPhase(a)
-	case deleteNotRequested(a):
+	case submitDelete:
 		return deletePhase(a)
 	}
 	return a.Phase
