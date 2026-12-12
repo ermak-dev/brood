@@ -6,7 +6,11 @@ import { request } from './http';
 
 export type AgentAction = 'start' | 'stop' | 'reset';
 
+type Action = AgentAction | 'delete' | 'terminal';
+type BlockedActions = Partial<Record<Action, string>>;
+
 export interface Agent {
+  blockedActions?: BlockedActions;
   name: string;
   swarmId: string;
   swarmName: string;
@@ -57,6 +61,7 @@ export interface NewAgent {
 }
 
 interface WireAgent {
+  blockedActions?: BlockedActions;
   name: string;
   swarm: string;
   swarmName: string;
@@ -124,3 +129,20 @@ export const agentsApi = {
   view: (swarm: string, name: string) =>
     `${swarmPath(swarm)}/proxy/agents/${segment(name)}/?mode=ro`,
 };
+
+/** State hints are advisory; the server checks permission at execution. */
+export function actionBlock(
+  row: Pick<Agent, 'phase' | 'blockedActions'> & { requested?: boolean },
+  action: Action
+): string | undefined {
+  if (row.requested) return 'in_progress';
+  if (row.blockedActions) return row.blockedActions[action];
+  // Старый сервер отдаёт только фазу.
+  const { phase } = row;
+  if (action === 'terminal') return phase === 'running' ? undefined : 'terminal_not_running';
+  if (action === 'start')
+    return phase === 'stopped' || phase === 'error' ? undefined : 'not_startable';
+  if (action === 'stop')
+    return phase === 'running' || phase === 'provisioning' ? undefined : 'not_stoppable';
+  return phase === 'deleting' ? 'is_deleting' : undefined;
+}

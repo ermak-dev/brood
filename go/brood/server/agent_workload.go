@@ -293,12 +293,12 @@ func (o *workloadOperation) Apply() error {
 		// diagnostic phase. Delete may settle a known prior task before cleanup.
 		// Свободный VMID не исключает принятую задачу Clone. Стадия create
 		// удерживает образ и после перезапуска, пока исход неизвестен.
-		if _, clone := store.ProjectImageFromURI(a.Template.URI); clone && a.Stage == "create" && a.UPID == "" {
+		if unconfirmedClone(a) {
 			return fmt.Errorf("%w: Proxmox did not confirm the clone of agent %s. Nothing changed. Ask an administrator to verify the clone task in Proxmox.", app.ErrConflict, a.Name)
 		}
 		// Только для обычного создания проверяем отсутствие перед удалением.
-		unborn := o.action == "delete" && a.Stage == "create" && a.UPID == "" && a.Operation == "create" && client.ConfirmAbsent(o.context, a.CTID) == nil
-		if a.Stage != "done" && !waiting && !unborn && (o.action != "delete" || a.UPID == "" || a.Stage == "delete" || a.Operation == "reset") {
+		canDelete := o.action == "delete" && canSettleForDelete(a) && (a.UPID != "" || client.ConfirmAbsent(o.context, a.CTID) == nil)
+		if a.Stage != "done" && !waiting && !canDelete {
 			return &app.APIError{Status: http.StatusConflict, Detail: "The previous operation on this agent has no confirmed result in Proxmox, so a new one is not started. If the container does not exist in Proxmox, delete the agent; otherwise wait for Proxmox to finish and retry."}
 		}
 		if a.Stage != "done" && a.UPID != "" {

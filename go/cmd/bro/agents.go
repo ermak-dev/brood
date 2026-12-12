@@ -21,6 +21,8 @@ const agentPollInterval = 2 * time.Second
 
 // agentRow — строка списка агентов: состав роя из каталога и размещение.
 type agentRow struct {
+	BlockedActions map[string]string `json:"blocked_actions,omitempty"`
+
 	Name    string `json:"name"`
 	Swarm   string `json:"swarm,omitempty"`
 	Role    string `json:"role"`
@@ -102,7 +104,11 @@ func (c *command) swarmRows(ctx context.Context, op *operator, swarm clientapi.S
 	rows := make([]agentRow, 0, len(members))
 	for _, m := range members {
 		agent := details[m.Name]
-		rows = append(rows, agentRow{Name: m.Name, Role: role(m.Role), State: m.State, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, Note: note(agent), work: m.work})
+		state := m.State
+		if agent.BlockedActions != nil {
+			state = agent.Phase
+		}
+		rows = append(rows, agentRow{Name: m.Name, Role: role(m.Role), State: state, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, BlockedActions: agent.BlockedActions, Note: note(agent), work: m.work})
 	}
 	return rows, nil
 }
@@ -110,7 +116,7 @@ func (c *command) swarmRows(ctx context.Context, op *operator, swarm clientapi.S
 func allRows(agents []clientapi.Agent) []agentRow {
 	rows := make([]agentRow, 0, len(agents))
 	for _, agent := range agents {
-		row := agentRow{Name: agent.Name, Swarm: agent.ProjectName + "/" + agent.SwarmName, Role: role(agent.Role), State: agent.Phase, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, Note: note(agent)}
+		row := agentRow{Name: agent.Name, Swarm: agent.ProjectName + "/" + agent.SwarmName, Role: role(agent.Role), State: agent.Phase, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, BlockedActions: agent.BlockedActions, Note: note(agent)}
 		if w := agent.Work; w != nil {
 			row.work = work{Activity: w.Activity, Detail: w.Detail, Branch: w.Branch, Uncommitted: w.Uncommitted, Unpushed: w.Unpushed, Model: w.Model, ReleaseID: w.ReleaseID}
 		}
@@ -131,6 +137,21 @@ func activity(w work) string {
 	return brief(text, 48)
 }
 
+func availableCommands(blocked map[string]string) string {
+	if blocked == nil {
+		return "-"
+	}
+	var allowed []string
+	for _, entry := range []struct{ action, command string }{
+		{"terminal", "attach"}, {"start", "start"}, {"stop", "stop"}, {"reset", "reset"}, {"delete", "rm"},
+	} {
+		if blocked[entry.action] == "" {
+			allowed = append(allowed, entry.command)
+		}
+	}
+	return dash(strings.Join(allowed, ","))
+}
+
 // agentsTable — NAME, ROLE, STATE, ACTIVITY, BRANCH, MODEL, POOL, CT, AGE; NOTE
 // с причиной — когда у кого-то ошибка, SWARM — в списке всех роёв. STATE —
 // фаза контейнера, ACTIVITY — вердикт о сессии и клоне работающего агента.
@@ -139,9 +160,13 @@ func agentsTable(rows []agentRow, withSwarm bool, now time.Time) table {
 	if withSwarm {
 		list.header = append([]string{"SWARM"}, list.header...)
 	}
-	noted := false
+	noted, actions := false, false
 	for _, row := range rows {
 		noted = noted || row.Note != ""
+		actions = actions || row.BlockedActions != nil
+	}
+	if actions {
+		list.header = append(list.header, "ACTIONS")
 	}
 	if noted {
 		list.header = append(list.header, "NOTE")
@@ -169,6 +194,9 @@ func agentsTable(rows []agentRow, withSwarm bool, now time.Time) table {
 		cells := []string{row.Name, row.Role, row.State, activity(row.work), dash(brief(row.Branch, 32)), dash(row.Model), dash(row.Pool), ct, age(row.Created, now)}
 		if withSwarm {
 			cells = append([]string{row.Swarm}, cells...)
+		}
+		if actions {
+			cells = append(cells, availableCommands(row.BlockedActions))
 		}
 		if noted {
 			cells = append(cells, brief(row.Note, 60))

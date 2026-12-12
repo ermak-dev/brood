@@ -11,7 +11,7 @@ import {
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { accessApi, type Swarm } from '@/services/brood/access';
-import { agentsApi, type Agent, type AgentAction } from '@/services/brood/agents';
+import { actionBlock, agentsApi, type Agent, type AgentAction } from '@/services/brood/agents';
 import { DELEGATED_ROLE_PERMISSIONS, rolesApi } from '@/services/brood/roles';
 import { useGuide } from './guide';
 import { useAdministrator, useResource } from './hooks';
@@ -509,14 +509,17 @@ export function AgentsPage() {
       ? t(`brood.agents.errors.${row.errorCode || 'other'}`, { defaultValue: row.error })
       : '';
 
-  const terminalBlocked = (row: Row) =>
-    row.phase === 'running' && !row.requested ? undefined : t('brood.agents.terminal_not_running');
-
-  /** Everything about an agent; the server decides for real. */
-  const panel = (row: Row): PanelSpec => {
+  const blockedReason = (row: Row, action: Verb | 'terminal') => {
+    const reason = actionBlock(row, action);
+    if (!reason) return undefined;
     const state = phaseLabel(row.phase);
-    const settled = !row.requested;
-    const deleting = row.phase === 'deleting' ? t('brood.agents.is_deleting') : undefined;
+    return t(`brood.agents.${reason}`, {
+      state,
+      defaultValue: t('brood.agents.in_progress', { state }),
+    });
+  };
+
+  const panel = (row: Row): PanelSpec => {
     const notice = (action: string) => t('brood.agents.requested', { action, name: row.name });
     const scope = `${row.projectName}/${row.swarmName}`;
     const resources = [
@@ -573,7 +576,7 @@ export function AgentsPage() {
               description: t('brood.agents.terminal_hint'),
               tone: 'primary',
               href: agentsApi.terminal(row.swarmId, row.name),
-              blocked: terminalBlocked(row),
+              blocked: blockedReason(row, 'terminal'),
             },
             {
               id: 'view',
@@ -581,17 +584,14 @@ export function AgentsPage() {
               icon: IconEye,
               description: t('brood.agents.view_hint'),
               href: agentsApi.view(row.swarmId, row.name),
-              blocked: terminalBlocked(row),
+              blocked: blockedReason(row, 'terminal'),
             },
             {
               id: 'start',
               label: t('brood.agents.start'),
               icon: IconPlay,
               description: t('brood.agents.start_hint'),
-              blocked:
-                settled && (row.phase === 'stopped' || row.phase === 'error')
-                  ? undefined
-                  : t('brood.agents.not_startable', { state }),
+              blocked: blockedReason(row, 'start'),
               run: request(row, 'start'),
               notice: notice(t('brood.agents.start')),
             },
@@ -600,10 +600,7 @@ export function AgentsPage() {
               label: t('brood.agents.stop'),
               icon: IconSquare,
               description: t('brood.agents.stop_hint'),
-              blocked:
-                settled && (row.phase === 'running' || row.phase === 'provisioning')
-                  ? undefined
-                  : t('brood.agents.not_stoppable', { state }),
+              blocked: blockedReason(row, 'stop'),
               run: request(row, 'stop'),
               notice: notice(t('brood.agents.stop')),
             },
@@ -620,7 +617,7 @@ export function AgentsPage() {
               icon: IconRotateCcw,
               description: t('brood.agents.reset_hint'),
               tone: 'danger',
-              blocked: deleting ?? (settled ? undefined : t('brood.agents.in_progress', { state })),
+              blocked: blockedReason(row, 'reset'),
               confirm: t('brood.agents.confirm_reset', { name: row.name }),
               run: request(row, 'reset'),
               notice: notice(t('brood.agents.reset')),
@@ -631,7 +628,7 @@ export function AgentsPage() {
               icon: IconTrash2,
               description: t('brood.agents.delete_hint'),
               tone: 'danger',
-              blocked: deleting,
+              blocked: blockedReason(row, 'delete'),
               confirm: t('brood.agents.confirm_delete', { name: row.name }),
               run: request(row, 'delete'),
               notice: notice(t('brood.agents.delete')),
@@ -779,7 +776,7 @@ export function AgentsPage() {
       quick={{
         header: t('brood.agents.terminal'),
         cell: (row) => {
-          const blocked = terminalBlocked(row);
+          const blocked = blockedReason(row, 'terminal');
           // Two ways into the session, chosen right here: typing or watching.
           const links = [
             { key: 'terminal', icon: IconTerminal, href: agentsApi.terminal(row.swarmId, row.name) },

@@ -58,7 +58,10 @@ func (c *command) attach(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if agent.Phase != "running" {
+	if agent.BlockedActions["terminal"] != "" {
+		return fmt.Errorf("the terminal of agent %s is unavailable (%s); check the current actions with bro agents", name, dash(agent.Phase))
+	}
+	if agent.BlockedActions == nil && agent.Phase != "running" {
 		return fmt.Errorf("agent %s is %s, not running; start it with: bro start %s", name, dash(agent.Phase), name)
 	}
 	ticket, err := op.client.TerminalTicket(ctx, swarm.ID, name, *view)
