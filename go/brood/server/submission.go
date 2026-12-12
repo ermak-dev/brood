@@ -26,11 +26,11 @@ func unsubmittedStage(a store.Agent) submission {
 	case "stop":
 		// running сохраняется при отказе до отправки и при возврате из delete.
 		// В старых записях stopping/deleting без метки исход неизвестен.
-		if a.Phase == "running" || ((a.Phase == "stopping" || a.Phase == "deleting") && a.Unsent() == store.StopUnsent) {
+		if a.Phase == "running" || ((a.Phase == "stopping" || a.Phase == "deleting") && a.Unsent) {
 			return submitStop
 		}
 	case "delete":
-		if a.Phase == "stopped" && a.Unsent() == store.DeleteUnsent {
+		if a.Phase == "stopped" && a.Unsent {
 			return submitDelete
 		}
 	}

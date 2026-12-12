@@ -17,12 +17,12 @@ func TestUnsubmittedStage(t *testing.T) {
 		{"reset start is not explicit", store.Agent{Operation: "reset", Stage: "start", Phase: "stopped", Desired: "running"}, noSubmission},
 		{"cancelled start", store.Agent{Operation: "start", Stage: "start", Phase: "stopped", Desired: "stopped"}, noSubmission},
 		{"stop refused before dispatch", store.Agent{Stage: "stop", Phase: "running", Error: "cannot inspect"}, submitStop},
-		{"stop with diagnostic", store.Agent{Stage: "stop", Phase: "stopping", Error: "stop not requested: cannot inspect"}, submitStop},
-		{"reset before stop", store.Agent{Operation: "reset", Stage: "stop", Phase: "deleting", Error: "stop not requested"}, submitStop},
+		{"stop with diagnostic", store.Agent{Stage: "stop", Phase: "stopping", Unsent: true, Error: "cannot inspect"}, submitStop},
+		{"reset before stop", store.Agent{Operation: "reset", Stage: "stop", Phase: "deleting", Unsent: true}, submitStop},
 		{"old unmarked stop", store.Agent{Stage: "stop", Phase: "stopping"}, noSubmission},
-		{"confirmed stop awaiting delete", store.Agent{Stage: "delete", Phase: "stopped", Error: "delete not requested"}, submitDelete},
+		{"confirmed stop awaiting delete", store.Agent{Stage: "delete", Phase: "stopped", Unsent: true}, submitDelete},
 		{"old unmarked delete", store.Agent{Stage: "delete", Phase: "stopped"}, noSubmission},
-		{"mismatched marker", store.Agent{Stage: "delete", Phase: "stopped", Error: "stop not requested"}, noSubmission},
+		{"diagnostic cannot authorize delete", store.Agent{Stage: "delete", Phase: "stopped", Error: "delete not requested"}, noSubmission},
 		{"unknown create", store.Agent{Stage: "create", Phase: "provisioning"}, noSubmission},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

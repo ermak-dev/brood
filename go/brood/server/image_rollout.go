@@ -97,7 +97,7 @@ func (b *imageBuild) rollout(ctx context.Context) {
 		op := &workloadOperation{server: s, context: ctx, userID: b.userID, swarm: sw, pool: pool, actor: a, name: a.Name, action: "reset", rolloutImage: b.image.ID}
 		err = s.admitWorkload(ctx, b.userID, sw.ID, op)
 		if err == nil {
-			if detail := op.saved.Diagnostic(); detail != "" {
+			if detail := op.saved.Error; detail != "" {
 				log("== %s/%s: reset requested; check the agent: %s\n", sw.Name, a.Name, detail)
 			} else {
 				log("== %s/%s: reset requested\n", sw.Name, a.Name)

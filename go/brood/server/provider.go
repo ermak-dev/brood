@@ -513,7 +513,6 @@ func (m *provider) reconcilePass(parent context.Context, a store.Agent) {
 	phase, diagnostic := "error", providerError(err)
 	if unsubmittedStage(current) != noSubmission {
 		phase = current.Phase
-		diagnostic = store.JoinUnsent(current.Unsent(), diagnostic)
 	}
 	m.saveObservation(parent, current, phase, "", diagnostic)
 }
@@ -530,9 +529,8 @@ func unsent(upid string, err error) bool {
 // waiting stop or delete is the change that has to happen first. phase is
 // the stage's phase: running or stopped is the container a pass observed;
 // a stop that only its intent recorded (stopping or deleting with
-// store.StopUnsent) has no observation, and its container may have
-// stopped or vanished since. last is the public diagnostic without the
-// unsent mark (store.Agent.Diagnostic).
+// Unsent) has no observation, and its container may have
+// stopped or vanished since. last is the public diagnostic.
 type waitingRefusal struct {
 	action, name, stage, phase, last string
 }
@@ -559,7 +557,7 @@ func (e *waitingRefusal) Error() string {
 func (e *waitingRefusal) Unwrap() error { return app.ErrConflict }
 
 func newWaitingRefusal(action string, a store.Agent) error {
-	return &waitingRefusal{action: action, name: a.Name, stage: a.Stage, phase: a.Phase, last: a.Diagnostic()}
+	return &waitingRefusal{action: action, name: a.Name, stage: a.Stage, phase: a.Phase, last: a.Error}
 }
 
 func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result store.Agent, err error) {
@@ -847,6 +845,7 @@ func (m *provider) launchStart(ctx context.Context, client proxmoxAPI, a store.A
 // нет, и следующий проход повторит Stop (#275).
 func (m *provider) launchStop(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
 	if unsubmittedStage(a) == submitStop {
+		a.Unsent = false
 		marked, err := m.saveObservation(ctx, a, stopPhase(a), "", "")
 		if err != nil {
 			return a, err
@@ -874,6 +873,7 @@ func (m *provider) launchDelete(ctx context.Context, client proxmoxAPI, a store.
 	if unsubmittedStage(a) != submitDelete {
 		return a, proxmox.ErrUncertain
 	}
+	a.Unsent = false
 	marked, err := m.saveObservation(ctx, a, deletePhase(a), "", "")
 	if err != nil {
 		return a, err

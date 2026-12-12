@@ -3,9 +3,13 @@ package store
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"strings"
 )
+
+//go:embed testdata/release112.sql
+var release112Schema string
 
 // Снятие CHECK не меняет формат строк. Пересоздание agents через DROP
 // затронуло бы таблицы с ON DELETE CASCADE. Меняем только проверенный DDL
@@ -17,12 +21,12 @@ func migrateAgents112(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("inspect schema 112 agents: %w", err)
 	}
 	target := strings.Replace(old, oldCheck, "", 1)
-	_, ddl, ok := strings.Cut(inventorySchema, "CREATE TABLE agents (")
+	_, ddl, ok := strings.Cut(release112Schema, "CREATE TABLE agents (")
 	if !ok {
-		return fmt.Errorf("missing registered agents schema")
+		return fmt.Errorf("missing release 112 agents schema")
 	}
 	ddl, _, _ = strings.Cut(ddl, ";")
-	if target == old || target != "CREATE TABLE agents ("+ddl {
+	if target == old || old != "CREATE TABLE agents ("+ddl {
 		return fmt.Errorf("%w: agents differs from release 112; database unchanged", errIncompatibleSchema)
 	}
 	var cookie int64
