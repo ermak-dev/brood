@@ -20,6 +20,7 @@ import {
 import { useGuide } from './guide';
 import { useAdministrator, useResource } from './hooks';
 import { IconArrowRight, IconBox } from './icons';
+import { rolloutLabel } from './rollout';
 import { createIn, swarmsOf } from './routes';
 import { FormSection, FormSheet } from './table/dialogs';
 import { PanelSection, type PanelAction, type PanelSpec } from './table/EntityPanel';
@@ -342,6 +343,7 @@ export function ProjectsPage() {
     return (
       <ul className={styles.items}>
         {items.map((image) => {
+          const rollout = rolloutLabel(image.rollout, t);
           const look = IMAGE_LOOK[image.state] ?? { tone: 'neutral' as const };
           return (
             <li key={image.id}>
@@ -360,6 +362,7 @@ export function ProjectsPage() {
                   <RelativeTime value={image.created_at} />
                 </span>
               </p>
+              {rollout && <p className={styles.fieldHint}>{rollout}</p>}
               {image.error && <p className={styles.errorText}>{image.error}</p>}
               {image.log && (
                 <details>

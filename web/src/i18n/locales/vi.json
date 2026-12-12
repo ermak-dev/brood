@@ -2566,6 +2566,15 @@
         "failed": "Thất bại",
         "retired": "Đã ngừng dùng"
       },
+      "rollout": {
+        "running": "Đang kiểm tra tác nhân",
+        "completed": "Đã xử lý yêu cầu đặt lại",
+        "partial": "Một số tác nhân cần được kiểm tra",
+        "disabled": "Giữ nguyên tác nhân hiện tại",
+        "failed": "Không thể kiểm tra tác nhân",
+        "interrupted": "Kiểm tra tác nhân bị gián đoạn",
+        "summary": "{{label}}: {{requested}} yêu cầu, {{skipped}} bỏ qua, {{unconfirmed}} chưa xác nhận."
+      },
       "image_log": "Log build",
       "image_building": "Image vẫn đang được build.",
       "delete_image": "Xóa image {{name}}",
