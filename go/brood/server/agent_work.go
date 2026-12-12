@@ -166,7 +166,9 @@ func (m *provider) agentWorks(ctx context.Context, actors []store.Agent, fresh b
 		}
 		if !fresh {
 			if work, ok := m.works.get(a); ok {
+				mu.Lock()
 				works[a.UID] = work
+				mu.Unlock()
 				continue
 			}
 		}
