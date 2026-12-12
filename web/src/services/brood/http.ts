@@ -35,7 +35,8 @@ export function errorMessage(error: unknown): string {
 export async function requestWithHeaders<T>(
   method: string,
   url: string,
-  body?: unknown
+  body?: unknown,
+  signal?: AbortSignal
 ): Promise<{ data: T; headers: Headers }> {
   const unsafe = method !== 'GET';
   if (unsafe && !csrfToken()) {
@@ -47,11 +48,13 @@ export async function requestWithHeaders<T>(
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(url, {
     method,
+    signal,
     credentials: 'same-origin',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data: unknown = response.status === 204 ? null : await response.json().catch(() => null);
+  signal?.throwIfAborted();
   if (!response.ok) {
     if (response.status === 401 && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('unauthorized'));
@@ -68,6 +71,11 @@ export async function requestWithHeaders<T>(
   return { data: data as T, headers: response.headers };
 }
 
-export async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  return (await requestWithHeaders<T>(method, url, body)).data;
+export async function request<T>(
+  method: string,
+  url: string,
+  body?: unknown,
+  signal?: AbortSignal
+): Promise<T> {
+  return (await requestWithHeaders<T>(method, url, body, signal)).data;
 }

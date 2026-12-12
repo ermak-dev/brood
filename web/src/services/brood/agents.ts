@@ -102,7 +102,8 @@ const swarmPath = (swarm: string) => `/api/swarms/${segment(swarm)}`;
 const agentPath = (swarm: string, name: string) => `${swarmPath(swarm)}/agents/${segment(name)}`;
 
 export const agentsApi = {
-  list: async () => (await request<WireAgent[]>('GET', '/api/agents')).map(fromWire),
+  list: async (signal?: AbortSignal) =>
+    (await request<WireAgent[]>('GET', '/api/agents', undefined, signal)).map(fromWire),
   /** Names of the pools an agent of the swarm can be created in. */
   profiles: (swarm: string) => request<string[]>('GET', `${swarmPath(swarm)}/profiles`),
   /** The server rejects any field beyond these four. */

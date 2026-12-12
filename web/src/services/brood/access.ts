@@ -104,8 +104,15 @@ export const accessApi = {
     request<void>('DELETE', `${projectPath(id)}/members/${segment(username)}`),
   setLimits: (id: string, limits: ProjectLimits) =>
     request<void>('PUT', `${projectPath(id)}/capacity`, limits),
-  images: async (id: string) =>
-    (await request<{ items: ProjectImage[] }>('GET', `${projectPath(id)}/images`)).items,
+  images: async (id: string, signal?: AbortSignal) =>
+    (
+      await request<{ items: ProjectImage[] }>(
+        'GET',
+        `${projectPath(id)}/images`,
+        undefined,
+        signal
+      )
+    ).items,
   deleteImage: (id: string, image: string) =>
     request<void>('DELETE', `${projectPath(id)}/images/${segment(image)}`),
 

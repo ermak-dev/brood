@@ -276,7 +276,8 @@ export function ProjectsPage() {
   const openId = params.get('open') ?? '';
   const images = useResource(
     useCallback(
-      () => (openId ? accessApi.images(openId) : Promise.resolve<ProjectImage[]>([])),
+      (signal?: AbortSignal) =>
+        openId ? accessApi.images(openId, signal) : Promise.resolve<ProjectImage[]>([]),
       [openId]
     ),
     openId ? IMAGES_POLL_MS : null
