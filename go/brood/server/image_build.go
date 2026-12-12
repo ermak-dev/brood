@@ -237,25 +237,25 @@ func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, dig
 	if err != nil {
 		return store.ProjectImage{}, err
 	}
-	m.lifecycle.Lock()
+	leave, err := m.enterLifecycle(ctx, pool.UID, pool.Source.ClusterIdentity)
+	if err != nil {
+		return store.ProjectImage{}, err
+	}
+	defer leave()
 	client, err := m.client(pool)
 	if err != nil {
-		m.lifecycle.Unlock()
 		return store.ProjectImage{}, err
 	}
 	id, err := client.NextID(ctx)
 	if err != nil {
-		m.lifecycle.Unlock()
 		return store.ProjectImage{}, err
 	}
 	image, err := m.server.store.CreateProjectImage(ctx, store.ProjectImage{ID: store.NewID(), ProjectID: projectID, PoolUID: pool.UID, CTID: id, OwnerNonce: store.NewID(), Snapshot: digest, Playbook: build.Filename})
 	if err != nil {
-		m.lifecycle.Unlock()
 		return store.ProjectImage{}, err
 	}
 	spec := proxmox.CTSpec{VMID: image.CTID, Hostname: "brood-image-" + image.ID, Template: pool.Template.URI, Owner: imageOwned(image).Owner, Cores: int(resources.CPUMillicores / 1000), MemoryMiB: int(resources.MemoryBytes / mib), DiskGiB: int(resources.DiskBytes / gib), Nesting: true, SSHPublicKeys: m.identity.AuthorizedKey()}
 	upid, err := client.Create(ctx, spec)
-	m.lifecycle.Unlock()
 	if err != nil {
 		detail := "Proxmox did not confirm creation of the image build container. The container may exist. brood will not repeat the request. Check the task and container ownership in Proxmox before deleting the image or rebuilding."
 		if unsent(upid, err) {
@@ -285,8 +285,11 @@ func (m *provider) startImageBuild(ctx context.Context, projectID, poolName, dig
 // deleteImage уничтожает контейнер образа и снимает запись. Идущую сборку
 // и образ с живыми клонами удалить нельзя.
 func (m *provider) deleteImage(ctx context.Context, image store.ProjectImage) error {
-	m.lifecycle.Lock()
-	defer m.lifecycle.Unlock()
+	leave, err := m.enterLifecycle(ctx, image.PoolUID, "")
+	if err != nil {
+		return err
+	}
+	defer leave()
 	if image.State == "building" {
 		return &imageRefusal{detail: "the image is still building"}
 	}

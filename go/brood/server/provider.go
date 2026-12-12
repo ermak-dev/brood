@@ -62,6 +62,8 @@ type providerRuntime struct {
 	hub       guestRelay
 	newClient func(proxmox.Config) (proxmoxAPI, error)
 	clients   map[string]proxmoxAPI
+	clientsMu sync.Mutex
+	closing   bool
 	publicCA  string
 	cancel    context.CancelFunc
 	workers   sync.WaitGroup
@@ -183,16 +185,37 @@ func (m *provider) start(ctx context.Context) {
 		}
 	}()
 }
-func (m *provider) stopReconcile() {
+
+// Один пул не меняет образ и его клоны одновременно. Номера контейнеров
+// общие для всех подключений к кластеру, включая контейнеры сборки.
+func (m *provider) enterLifecycle(ctx context.Context, poolUID, allocationCluster string) (func(), error) {
+	keys := []string{"pool:" + poolUID}
+	if allocationCluster != "" {
+		keys = append(keys, "vmid:"+allocationCluster)
+	}
+	release, err := m.lifecycle.acquire(ctx, keys...)
+	if err != nil {
+		return nil, err
+	}
+	// После начала закрытия нельзя добавить работу к уже завершённому Wait.
+	m.clientsMu.Lock()
+	defer m.clientsMu.Unlock()
+	if m.closing {
+		release()
+		return nil, context.Canceled
+	}
+	m.workers.Add(1)
+	return func() { release(); m.workers.Done() }, nil
+}
+
+func (m *provider) close() {
+	m.clientsMu.Lock()
+	m.closing = true
+	m.clientsMu.Unlock()
 	if m.cancel != nil {
 		m.cancel()
-		m.workers.Wait()
 	}
-}
-func (m *provider) close() {
-	m.stopReconcile()
-	m.lifecycle.Lock()
-	defer m.lifecycle.Unlock()
+	m.workers.Wait()
 	if m.hub != nil {
 		m.hub.Close()
 	}
@@ -230,6 +253,8 @@ func (m *provider) client(p store.Pool) (proxmoxAPI, error) {
 	if !m.poolAvailable(p) {
 		return nil, fmt.Errorf("%w: activated Proxmox configuration is unavailable or changed", app.ErrConflict)
 	}
+	m.clientsMu.Lock()
+	defer m.clientsMu.Unlock()
 	if client := m.clients[p.UID]; client != nil {
 		return client, nil
 	}
@@ -438,8 +463,6 @@ func (m *provider) launch(ctx context.Context, client proxmoxAPI, a store.Agent)
 }
 
 func (m *provider) reconcileOnce(parent context.Context) {
-	m.lifecycle.Lock()
-	defer m.lifecycle.Unlock()
 	actors, err := m.server.store.ListAgents(parent, "")
 	if err != nil {
 		return
@@ -458,10 +481,19 @@ func (m *provider) reconcileOnce(parent context.Context) {
 // reconcilePass — один проход reconcile актора a со своим сроком; ошибка
 // прохода становится диагностикой актора. Стадия, чью запись PVE ещё не
 // получал, сохраняет фазу и отметку незапрошенной стадии, у
-// остальных фаза — error. Вызывающий держит lifecycle.
+// остальных фаза — error.
 func (m *provider) reconcilePass(parent context.Context, a store.Agent) {
+	cluster := ""
+	if a.Operation == "reset" && (a.Stage == "stop" || a.Stage == "delete") {
+		cluster = a.ClusterIdentity
+	}
+	release, err := m.enterLifecycle(parent, a.PoolUID, cluster)
+	if err != nil {
+		return
+	}
+	defer release()
 	ctx, cancel := context.WithTimeout(parent, m.actorPassTimeout())
-	_, err := m.reconcileActor(ctx, a)
+	_, err = m.reconcileActor(ctx, a)
 	cancel()
 	if err == nil || parent.Err() != nil {
 		return

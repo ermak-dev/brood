@@ -26,17 +26,17 @@ const mib int64 = 1 << 20
 
 // provider drives agent containers, pools and image builds in Proxmox from
 // the records of the store. admission serializes pool activation and
-// connection and role changes with agent creation. lifecycle serializes
-// provider operations and reconciliation within this process.
+// connection and role changes against workload operations. Independent
+// projects can use different pools concurrently.
 type provider struct {
 	providerRuntime
 	server   *Server
 	registry *proxmoxRegistry
 	// deliverMessage доставляет запрос адресату; обёртка для тестов.
 	deliverMessage messageDeliverer
-	admission      sync.Mutex
-	lifecycle      sync.Mutex
-	effects        actorEffectGates
+	admission      sync.RWMutex
+	lifecycle      keyedGates
+	effects        keyedGates
 	openTerminals  sync.Map // *proxy.Target на каждый открытый пишущий терминал
 	works          agentWorkCache
 }
@@ -294,8 +294,8 @@ func providerAPIError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (s *Server) admitWorkload(ctx context.Context, userID, swarmID string, op app.WorkloadOperation) error {
-	s.provider.admission.Lock()
-	defer s.provider.admission.Unlock()
+	s.provider.admission.RLock()
+	defer s.provider.admission.RUnlock()
 	return s.app.AdmitWorkload(ctx, userID, swarmID, op)
 }
 

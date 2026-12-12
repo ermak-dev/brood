@@ -211,8 +211,15 @@ func (o *workloadOperation) Apply() error {
 		return err
 	}
 	m := o.server.provider
-	m.lifecycle.Lock()
-	defer m.lifecycle.Unlock()
+	cluster := ""
+	if o.action == "create" || o.action == "reset" {
+		cluster = o.pool.Source.ClusterIdentity
+	}
+	leave, err := m.enterLifecycle(o.context, o.pool.UID, cluster)
+	if err != nil {
+		return err
+	}
+	defer leave()
 	client, err := m.client(o.pool)
 	if err != nil {
 		return err
@@ -459,8 +466,8 @@ func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, n
 		return store.Agent{}, &app.APIError{Status: 400, Detail: "The name operator is reserved for the human owner of the swarm. Choose another name."}
 	}
 	op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, name: name, action: "create", role: role, parent: parent}
-	s.provider.admission.Lock()
-	defer s.provider.admission.Unlock()
+	s.provider.admission.RLock()
+	defer s.provider.admission.RUnlock()
 	assigned, err := s.store.ResolveAgentRole(ctx, role)
 	if errors.Is(err, store.ErrNotFound) {
 		// Незнакомое имя роли называет себя: агент выбирает роль по имени из
