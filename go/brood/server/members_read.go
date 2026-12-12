@@ -4,23 +4,12 @@ import (
 	"errors"
 	"net/http"
 
-	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/store"
 )
 
 func (s *Server) handleMemberList(w http.ResponseWriter, r *http.Request) {
-	user, ok := currentUser(w, r)
+	_, id, ok := s.projectViewer(w, r)
 	if !ok {
-		return
-	}
-	id := r.PathValue("id")
-	allowed, err := s.app.Can(r.Context(), user.ID, app.ActionViewProject, app.ProjectRes(id))
-	if err != nil {
-		apiError(w, r, err)
-		return
-	}
-	if !allowed {
-		writeDetail(w, http.StatusNotFound, "project not found")
 		return
 	}
 	if _, err := s.store.GetProject(r.Context(), id); errors.Is(err, store.ErrNotFound) {

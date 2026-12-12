@@ -1,3 +1,4 @@
+import { AdditionToggle } from '../fields/AdditionToggle';
 import { useTranslation } from 'react-i18next';
 import type { VisualConfigValues } from '@/types/visualConfig';
 import { CONFIG_TAB_ICONS, SECTION_INDEX_LABELS } from '../../constants';
@@ -21,6 +22,7 @@ export function SectionNetwork({
   onChange,
 }: ConfigSectionProps) {
   const { t } = useTranslation();
+  const toggleProps = { values, disabled, onChange };
 
   const routingStrategyOptions: Array<{ value: RoutingStrategy; label: string }> = [
     {
@@ -154,24 +156,8 @@ export function SectionNetwork({
       </SettingList>
 
       <SettingList>
-        <ToggleSetting
-          fieldId="routingSessionAffinitySubagents"
-          label={t('config_management.visual.additions.routingSessionAffinitySubagents.label')}
-          description={t('config_management.visual.additions.routingSessionAffinitySubagents.hint')}
-          checked={values.routingSessionAffinitySubagents}
-          disabled={disabled}
-          onChange={(routingSessionAffinitySubagents) =>
-            onChange({ routingSessionAffinitySubagents })
-          }
-        />
-        <ToggleSetting
-          fieldId="saveCooldownStatus"
-          label={t('config_management.visual.additions.saveCooldownStatus.label')}
-          description={t('config_management.visual.additions.saveCooldownStatus.hint')}
-          checked={values.saveCooldownStatus}
-          disabled={disabled}
-          onChange={(saveCooldownStatus) => onChange({ saveCooldownStatus })}
-        />
+        <AdditionToggle fieldId="routingSessionAffinitySubagents" {...toggleProps} />
+        <AdditionToggle fieldId="saveCooldownStatus" {...toggleProps} />
         <TextSetting
           fieldId="transientErrorCooldownSeconds"
           size="sm"

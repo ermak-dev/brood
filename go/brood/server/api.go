@@ -142,6 +142,26 @@ func apiError(w http.ResponseWriter, r *http.Request, err error) {
 	writeDetail(w, status, detail)
 }
 
+// projectViewer пропускает участника проекта и администратора; чужой проект
+// скрыт как 404.
+func (s *Server) projectViewer(w http.ResponseWriter, r *http.Request) (store.User, string, bool) {
+	user, ok := currentUser(w, r)
+	if !ok {
+		return user, "", false
+	}
+	id := r.PathValue("id")
+	allowed, err := s.app.Can(r.Context(), user.ID, app.ActionViewProject, app.ProjectRes(id))
+	if err != nil {
+		apiError(w, r, err)
+		return user, "", false
+	}
+	if !allowed {
+		writeDetail(w, http.StatusNotFound, "project not found")
+		return user, "", false
+	}
+	return user, id, true
+}
+
 // currentUser достаёт пользователя запроса; сам пишет 401 при анониме.
 func currentUser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
 	user, ok := auth.UserFromContext(r.Context())

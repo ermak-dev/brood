@@ -289,6 +289,44 @@ export function useConnectivityTest(
     await Promise.all(entries.map((_, idx) => runOpenAIKey(idx)));
   }, [apiKeyEntries, brand, runOpenAIKey]);
 
+  const runProbe = useCallback(
+    async (
+      setStatus: (status: ConnectivityStatus) => void,
+      url: string,
+      index: string | undefined,
+      header: Record<string, string>,
+      payload: object
+    ) => {
+      setStatus({ state: 'loading', message: '' });
+      setInFlight((n) => n + 1);
+      try {
+        const result = await apiCallApi.request(
+          {
+            authIndex: index,
+            proxy_url: proxyUrl?.trim() || undefined,
+            method: 'POST',
+            url,
+            header,
+            data: JSON.stringify(payload),
+          },
+          { timeout: DEFAULT_TIMEOUT_MS }
+        );
+        if (result.statusCode < 200 || result.statusCode >= 300) {
+          throw new Error(getApiCallErrorMessage(result));
+        }
+        setStatus({ state: 'success', message: '' });
+      } catch (err) {
+        setStatus({
+          state: 'error',
+          message: requestFailureMessage(err, messages),
+        });
+      } finally {
+        setInFlight((n) => n - 1);
+      }
+    },
+    [messages, proxyUrl]
+  );
+
   const runCodex = useCallback(async (): Promise<void> => {
     if (brand !== 'codex' && brand !== 'meta' && brand !== 'xai') return;
 
@@ -334,36 +372,11 @@ export function useConnectivityTest(
       }
     }
 
-    setCodexStatus({ state: 'loading', message: '' });
-    setInFlight((n) => n + 1);
-    try {
-      const result = await apiCallApi.request(
-        {
-          authIndex: resolvedAuthIndex,
-          proxy_url: proxyUrl?.trim() || undefined,
-          method: 'POST',
-          url: endpoint,
-          header: headerObj,
-          data: JSON.stringify({
-            model,
-            input: 'Hi',
-            stream: false,
-          }),
-        },
-        { timeout: DEFAULT_TIMEOUT_MS }
-      );
-      if (result.statusCode < 200 || result.statusCode >= 300) {
-        throw new Error(getApiCallErrorMessage(result));
-      }
-      setCodexStatus({ state: 'success', message: '' });
-    } catch (err) {
-      setCodexStatus({
-        state: 'error',
-        message: requestFailureMessage(err, messages),
-      });
-    } finally {
-      setInFlight((n) => n - 1);
-    }
+    await runProbe(setCodexStatus, endpoint, resolvedAuthIndex, headerObj, {
+      model,
+      input: 'Hi',
+      stream: false,
+    });
   }, [
     apiKey,
     authIndex,
@@ -374,7 +387,7 @@ export function useConnectivityTest(
     messages,
     models,
     testModel,
-    proxyUrl,
+    runProbe,
   ]);
 
   const runGemini = useCallback(async (): Promise<void> => {
@@ -422,39 +435,18 @@ export function useConnectivityTest(
       headerObj['Api-Revision'] = INTERACTIONS_API_REVISION;
     }
 
-    setGeminiStatus({ state: 'loading', message: '' });
-    setInFlight((n) => n + 1);
-    try {
-      const result = await apiCallApi.request(
-        {
-          authIndex: resolvedAuthIndex,
-          proxy_url: proxyUrl?.trim() || undefined,
-          method: 'POST',
-          url: endpoint,
-          header: headerObj,
-          data: JSON.stringify(
-            brand === 'interactions'
-              ? buildInteractionsProbePayload(model)
-              : {
-                  contents: [{ parts: [{ text: 'Hi' }] }],
-                  generationConfig: { maxOutputTokens: 8 },
-                }
-          ),
-        },
-        { timeout: DEFAULT_TIMEOUT_MS }
-      );
-      if (result.statusCode < 200 || result.statusCode >= 300) {
-        throw new Error(getApiCallErrorMessage(result));
-      }
-      setGeminiStatus({ state: 'success', message: '' });
-    } catch (err) {
-      setGeminiStatus({
-        state: 'error',
-        message: requestFailureMessage(err, messages),
-      });
-    } finally {
-      setInFlight((n) => n - 1);
-    }
+    await runProbe(
+      setGeminiStatus,
+      endpoint,
+      resolvedAuthIndex,
+      headerObj,
+      brand === 'interactions'
+        ? buildInteractionsProbePayload(model)
+        : {
+            contents: [{ parts: [{ text: 'Hi' }] }],
+            generationConfig: { maxOutputTokens: 8 },
+          }
+    );
   }, [
     apiKey,
     authIndex,
@@ -465,7 +457,7 @@ export function useConnectivityTest(
     messages,
     models,
     testModel,
-    proxyUrl,
+    runProbe,
   ]);
 
   const runClaude = useCallback(async (): Promise<void> => {
@@ -508,36 +500,11 @@ export function useConnectivityTest(
       headerObj['x-api-key'] = '$TOKEN$';
     }
 
-    setClaudeStatus({ state: 'loading', message: '' });
-    setInFlight((n) => n + 1);
-    try {
-      const result = await apiCallApi.request(
-        {
-          authIndex: resolvedAuthIndex,
-          proxy_url: proxyUrl?.trim() || undefined,
-          method: 'POST',
-          url: endpoint,
-          header: headerObj,
-          data: JSON.stringify({
-            model,
-            max_tokens: 8,
-            messages: [{ role: 'user', content: 'Hi' }],
-          }),
-        },
-        { timeout: DEFAULT_TIMEOUT_MS }
-      );
-      if (result.statusCode < 200 || result.statusCode >= 300) {
-        throw new Error(getApiCallErrorMessage(result));
-      }
-      setClaudeStatus({ state: 'success', message: '' });
-    } catch (err) {
-      setClaudeStatus({
-        state: 'error',
-        message: requestFailureMessage(err, messages),
-      });
-    } finally {
-      setInFlight((n) => n - 1);
-    }
+    await runProbe(setClaudeStatus, endpoint, resolvedAuthIndex, headerObj, {
+      model,
+      max_tokens: 8,
+      messages: [{ role: 'user', content: 'Hi' }],
+    });
   }, [
     apiKey,
     authIndex,
@@ -548,7 +515,7 @@ export function useConnectivityTest(
     messages,
     models,
     testModel,
-    proxyUrl,
+    runProbe,
   ]);
 
   return {

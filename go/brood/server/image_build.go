@@ -62,28 +62,8 @@ func (s *Server) imageJSON(ctx context.Context, i store.ProjectImage) imageJSON 
 	return imageJSON{Rollout: i.Rollout, ID: i.ID, Pool: pool, State: i.State, Snapshot: i.Snapshot, Playbook: i.Playbook, CTID: i.CTID, Error: i.Error, Log: i.Log, CreatedAt: i.CreatedAt, UpdatedAt: i.UpdatedAt}
 }
 
-// imageProject пропускает участника проекта и администратора; чужой проект
-// скрыт как 404.
-func (s *Server) imageProject(w http.ResponseWriter, r *http.Request) (store.User, string, bool) {
-	user, ok := currentUser(w, r)
-	if !ok {
-		return user, "", false
-	}
-	id := r.PathValue("id")
-	allowed, err := s.app.Can(r.Context(), user.ID, app.ActionViewProject, app.ProjectRes(id))
-	if err != nil {
-		apiError(w, r, err)
-		return user, "", false
-	}
-	if !allowed {
-		writeDetail(w, http.StatusNotFound, "project not found")
-		return user, "", false
-	}
-	return user, id, true
-}
-
 func (s *Server) handleProjectImages(w http.ResponseWriter, r *http.Request) {
-	user, projectID, ok := s.imageProject(w, r)
+	user, projectID, ok := s.projectViewer(w, r)
 	if !ok {
 		return
 	}
@@ -137,7 +117,7 @@ func (s *Server) handleProjectImages(w http.ResponseWriter, r *http.Request) {
 			snapshot.Close()
 		}
 	}()
-	if _, _, ok := s.imageProject(w, r); !ok {
+	if _, _, ok := s.projectViewer(w, r); !ok {
 		return
 	}
 	image, err := s.provider.startImageBuild(r.Context(), projectID, query.Get("pool"), digest, snapshot, user.ID, keep)
@@ -158,7 +138,7 @@ func (s *Server) handleProjectImages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProjectImage(w http.ResponseWriter, r *http.Request) {
-	_, projectID, ok := s.imageProject(w, r)
+	_, projectID, ok := s.projectViewer(w, r)
 	if !ok {
 		return
 	}

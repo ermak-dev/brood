@@ -146,12 +146,7 @@ func (h *Hub) DialMessage(ctx context.Context, uid string, generation int64, fra
 	p.streams++
 	h.mu.Unlock()
 	release := func() { h.mu.Lock(); p.streams--; h.mu.Unlock() }
-	type result struct {
-		ch  ssh.Channel
-		req <-chan *ssh.Request
-		err error
-	}
-	out := make(chan result)
+	out := make(chan channelResult)
 	openCtx, openCancel := context.WithTimeout(context.Background(), handshakeTimeout)
 	defer openCancel()
 	go func() {
@@ -166,7 +161,7 @@ func (h *Hub) DialMessage(ctx context.Context, uid string, generation int64, fra
 			}
 		}
 		select {
-		case out <- result{ch, req, err}:
+		case out <- channelResult{ch, req, err}:
 		case <-openCtx.Done():
 			// Открытие — короткая операция с собственным дедлайном:
 			// отмена доставки не рвёт SSH-соединение получателя, чьи
@@ -194,15 +189,6 @@ func (h *Hub) DialMessage(ctx context.Context, uid string, generation int64, fra
 			}
 			return nil, errUnavailable
 		}
-		go ssh.DiscardRequests(r.req)
-		h.mu.Lock()
-		valid := !h.closed && h.peers[p.id] == p && h.authorize(uid, generation, p.token)
-		h.mu.Unlock()
-		if !valid {
-			r.ch.Close()
-			release()
-			return nil, errUnavailable
-		}
-		return newChannelConn(ctx, p.ctx, r.ch, p.conn.LocalAddr(), p.conn.RemoteAddr(), release), nil
+		return h.acceptStream(ctx, p, r, release)
 	}
 }
