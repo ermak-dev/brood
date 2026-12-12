@@ -363,7 +363,7 @@ func (o *workloadOperation) Apply() error {
 			// Завершённый start может ждать ttyd. Явное recovery диагностирует
 			// это состояние, а не объявляет гостя работающим без проверки.
 			if a.Stage == "done" && a.Phase == "provisioning" {
-				a, err = m.saveObservation(ctx, a, "error", "", readinessError)
+				a, err = m.saveObservation(ctx, a, "error", readinessDiagnostic())
 				if err != nil {
 					return err
 				}
@@ -381,7 +381,7 @@ func (o *workloadOperation) Apply() error {
 			case o.action == "start":
 				a, err = o.beginLifecycle(ctx, a)
 				if err == nil {
-					a, err = m.saveObservation(ctx, a, "stopped", "", "")
+					a, err = m.saveObservation(ctx, a, "stopped", store.AgentDiagnostic{})
 				}
 			default:
 				a, err = o.beginLifecycle(ctx, a)

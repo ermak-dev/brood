@@ -208,6 +208,7 @@ func (s *Store) RejectAgentClone(ctx context.Context, a Agent, diagnostic string
 			return errors.New("expected an unbound project image clone")
 		}
 		current.Stage, current.Phase, current.Error = "done", "error", diagnostic
+		current.ErrorCode = CodeCloneRefused
 		return nil
 	})
 }

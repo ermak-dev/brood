@@ -20,7 +20,7 @@ func TestUnsentTransitionIsIndependentOfError(t *testing.T) {
 			t.Fatal(err)
 		}
 		saved, err := s.GetAgent(ctx, next.UID)
-		if err != nil || next.Unsent != saved.Unsent || next.Error != saved.Error || next.Stage != saved.Stage {
+		if err != nil || next.Unsent != saved.Unsent || next.ErrorCode != saved.ErrorCode || next.Error != saved.Error || next.Stage != saved.Stage {
 			t.Fatalf("transition not persisted: %+v %+v %v", next, saved, err)
 		}
 		return saved
@@ -52,7 +52,7 @@ func TestUnsentTransitionIsIndependentOfError(t *testing.T) {
 	if _, err := s.UpdateAgent(ctx, a, a.Revision); err == nil {
 		t.Fatal("ordinary observation forged an unsent mark")
 	}
-	a = step(s.MarkAgentDeleteUnsent(ctx, a.UID, a.Revision, a.OperationID, "denied"))
+	a = step(s.MarkAgentDeleteUnsent(ctx, a.UID, a.Revision, a.OperationID, AgentDiagnostic{Code: "permission", Message: "denied"}))
 	if !a.Unsent || a.Error != "denied" {
 		t.Fatal("lost pre-submission refusal")
 	}

@@ -43,7 +43,8 @@ CREATE TABLE agents (
     parent_uid TEXT NOT NULL,
     origin TEXT NOT NULL,
     live_role_id TEXT GENERATED ALWAYS AS (CASE WHEN phase <> 'deleted' THEN role END) VIRTUAL REFERENCES agent_roles(id),
-    unsent INTEGER NOT NULL DEFAULT 0 CHECK (unsent = 0 OR (unsent = 1 AND stage IN ('stop','delete') AND upid = ''))
+    unsent INTEGER NOT NULL DEFAULT 0 CHECK (unsent = 0 OR (unsent = 1 AND stage IN ('stop','delete') AND upid = '')),
+    error_code TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE managed_connections (
     uid TEXT PRIMARY KEY,

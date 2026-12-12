@@ -119,7 +119,7 @@ func taskPending(ctx context.Context, err error) bool {
 // ожидания не истёк или диагностика уже записана. Нечитаемая отметка времени
 // не продлевает ожидание.
 func (m *providerRuntime) pendingQuiet(a store.Agent) bool {
-	if a.Phase == "error" && a.Error == taskPendingError {
+	if a.Phase == "error" && a.ErrorCode == store.CodeTaskPending {
 		return true
 	}
 	since, err := time.Parse(time.RFC3339Nano, a.UpdatedAt)
@@ -253,12 +253,9 @@ func (m *provider) client(p store.Pool) (proxmoxAPI, error) {
 	return client, nil
 }
 
-func (m *provider) saveObservation(ctx context.Context, a store.Agent, phase, upid, detail string) (store.Agent, error) {
+func (m *provider) saveObservation(ctx context.Context, a store.Agent, phase string, d store.AgentDiagnostic) (store.Agent, error) {
 	a.Phase = phase
-	a.Error = detail
-	if upid != "" {
-		a.UPID = upid
-	}
+	a.ErrorCode, a.Error = d.Code, d.Message
 	return m.server.store.UpdateAgent(ctx, a, a.Revision)
 }
 func (m *provider) recordTask(ctx context.Context, a store.Agent, upid string, err error) (store.Agent, error) {
@@ -273,7 +270,7 @@ func (m *provider) recordTask(ctx context.Context, a store.Agent, upid string, e
 		}
 	}
 	if err != nil {
-		return m.saveObservation(ctx, a, "error", "", providerError(err))
+		return m.saveObservation(ctx, a, "error", providerDiagnostic(err))
 	}
 	return a, nil
 }
@@ -290,52 +287,25 @@ const (
 	unavailableError  = "brood could not reach Proxmox to check the container. It retries automatically; no action is needed unless this persists."
 )
 
-func providerError(err error) string {
+func providerError(err error) string { return providerDiagnostic(err).Message }
+
+func providerDiagnostic(err error) store.AgentDiagnostic {
 	switch {
 	case errors.Is(err, proxmox.ErrOwnership):
-		return ownershipError
+		return store.AgentDiagnostic{Code: "ownership", Message: ownershipError}
 	case errors.Is(err, proxmox.ErrPermission):
-		return permissionError
+		return store.AgentDiagnostic{Code: "permission", Message: permissionError}
 	case errors.Is(err, proxmox.ErrTaskFailed):
-		return taskFailedError
+		return store.AgentDiagnostic{Code: store.CodeTaskFailed, Message: taskFailedError}
 	case errors.Is(err, errTaskPending):
-		return taskPendingError
+		return store.AgentDiagnostic{Code: store.CodeTaskPending, Message: taskPendingError}
 	case errors.Is(err, errAgentWaiting):
-		return agentWaitingError
+		return store.AgentDiagnostic{Code: "agent_waiting", Message: agentWaitingError}
 	case errors.Is(err, proxmox.ErrUncertain):
-		return uncertainError
+		return store.AgentDiagnostic{Code: "uncertain", Message: uncertainError}
 	default:
-		return unavailableError
+		return store.AgentDiagnostic{Code: "provider_unavailable", Message: unavailableError}
 	}
-}
-
-// diagnosticCode — устойчивый код диагностики для панели; пусто — текст
-// без известного кода.
-func diagnosticCode(message string) string {
-	switch message {
-	case "":
-		return ""
-	case ownershipError:
-		return "ownership"
-	case permissionError:
-		return "permission"
-	case taskFailedError:
-		return "task_failed"
-	case taskPendingError:
-		return "task_pending"
-	case agentWaitingError:
-		return "agent_waiting"
-	case uncertainError:
-		return "uncertain"
-	case unavailableError:
-		return "provider_unavailable"
-	case readinessError:
-		return "agent_not_connected"
-	}
-	if strings.HasPrefix(message, "agent installation failed") {
-		return "agent_install"
-	}
-	return "other"
 }
 
 func inspectAgent(ctx context.Context, client proxmoxAPI, a store.Agent) (proxmox.CTConfig, error) {
@@ -510,11 +480,11 @@ func (m *provider) reconcilePass(parent context.Context, a store.Agent) {
 	// прежнем состоянии, следующий проход повторит. Фаза и отметка
 	// незапрошенной стадии сохраняются, меняется только диагностика: без
 	// отметки стадия считалась бы отправленной навсегда (#277).
-	phase, diagnostic := "error", providerError(err)
+	phase, diagnostic := "error", providerDiagnostic(err)
 	if unsubmittedStage(current) != noSubmission {
 		phase = current.Phase
 	}
-	m.saveObservation(parent, current, phase, "", diagnostic)
+	m.saveObservation(parent, current, phase, diagnostic)
 }
 
 // Только подтверждённый отказ до отправки позволяет повторить запись.
@@ -575,7 +545,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 	}
 	// Согласованный терминальный отказ требует нового явного намерения.
 	// Диагностика сохраняется даже при недоступной конфигурации провайдера.
-	if a.Stage == "done" && a.Phase == "error" && (a.Error == providerError(proxmox.ErrTaskFailed) || strings.HasPrefix(a.Error, cloneRefused)) {
+	if a.Stage == "done" && a.Phase == "error" && (a.ErrorCode == store.CodeTaskFailed || a.ErrorCode == store.CodeCloneRefused) {
 		return a, nil
 	}
 	p, err := m.server.store.GetPool(ctx, a.PoolUID)
@@ -660,7 +630,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 		if a.Stage != "done" {
 			a, err = m.server.store.ConfirmAgentStage(ctx, a.UID, a.Revision, a.OperationID, a.Stage, observed)
 		} else if a.Phase != "stopped" || a.Error != "" {
-			a, err = m.saveObservation(ctx, a, "stopped", "", "")
+			a, err = m.saveObservation(ctx, a, "stopped", store.AgentDiagnostic{})
 		}
 		if err != nil {
 			return a, err
@@ -691,7 +661,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 			if observed == "absent" {
 				return a, proxmox.ErrNotFound
 			}
-			return m.saveObservation(ctx, a, observed, "", "")
+			return m.saveObservation(ctx, a, observed, store.AgentDiagnostic{})
 		}
 		if observed == "absent" && (a.Operation == "delete" || a.Operation == "reset") {
 			return m.cleanupAbsent(ctx, client, a)
@@ -720,13 +690,17 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 			// Агента в контейнер ставит сервер по SSH; пока контейнер не
 			// отвечает, это ожидание, отказ установки — диагностика воркера.
 			if err := m.installAgent(ctx, client, a); err != nil && !errors.Is(err, errAgentWaiting) {
-				return m.saveObservation(ctx, a, "error", "", err.Error())
+				code := "other"
+				if errors.Is(err, errInstallStep) {
+					code = "agent_install"
+				}
+				return m.saveObservation(ctx, a, "error", store.AgentDiagnostic{Code: code, Message: err.Error()})
 			}
 			return m.waitReadiness(ctx, a)
 		}
 		m.readiness.Delete(a.UID)
 		if a.Phase != "running" || a.Error != "" {
-			a, err = m.saveObservation(ctx, a, "running", "", "")
+			a, err = m.saveObservation(ctx, a, "running", store.AgentDiagnostic{})
 		}
 		if err != nil {
 			return a, err
@@ -746,7 +720,7 @@ func (m *provider) resolveTaskFailure(ctx context.Context, client proxmoxAPI, a 
 	}
 	err = m.server.store.WithTx(ctx, func(tx context.Context) error {
 		var e error
-		a, e = m.saveObservation(tx, a, "error", "", providerError(proxmox.ErrTaskFailed))
+		a, e = m.saveObservation(tx, a, "error", providerDiagnostic(proxmox.ErrTaskFailed))
 		if e == nil {
 			a, e = m.server.store.ResolveAgentTaskFailure(tx, a.UID, a.Revision, a.OperationID, a.Stage, a.UPID, observed)
 		}
@@ -763,7 +737,7 @@ func (m *provider) confirmStartRunning(ctx context.Context, a store.Agent) (stor
 		var e error
 		a, e = m.server.store.ConfirmAgentStage(tx, a.UID, a.Revision, a.OperationID, a.Stage, "running")
 		if e == nil {
-			a, e = m.saveObservation(tx, a, "provisioning", "", "")
+			a, e = m.saveObservation(tx, a, "provisioning", store.AgentDiagnostic{})
 		}
 		return e
 	})
@@ -780,7 +754,7 @@ func (m *provider) beginStart(ctx context.Context, a store.Agent, operationID st
 		var e error
 		a, e = m.server.store.BeginAgentOperation(tx, a.UID, a.Revision, operationID, "start")
 		if e == nil {
-			a, e = m.saveObservation(tx, a, "stopped", "", "")
+			a, e = m.saveObservation(tx, a, "stopped", store.AgentDiagnostic{})
 		}
 		return e
 	})
@@ -821,7 +795,7 @@ func (m *provider) resumeStart(ctx context.Context, client proxmoxAPI, a store.A
 // раз.
 func (m *provider) launchStart(ctx context.Context, client proxmoxAPI, a store.Agent, digest string) (store.Agent, error) {
 	owned := ownedCT(a)
-	a, err := m.saveObservation(ctx, a, "provisioning", "", "")
+	a, err := m.saveObservation(ctx, a, "provisioning", store.AgentDiagnostic{})
 	if err != nil {
 		return a, err
 	}
@@ -846,7 +820,7 @@ func (m *provider) launchStart(ctx context.Context, client proxmoxAPI, a store.A
 func (m *provider) launchStop(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
 	if unsubmittedStage(a) == submitStop {
 		a.Unsent = false
-		marked, err := m.saveObservation(ctx, a, stopPhase(a), "", "")
+		marked, err := m.saveObservation(ctx, a, stopPhase(a), store.AgentDiagnostic{})
 		if err != nil {
 			return a, err
 		}
@@ -874,7 +848,7 @@ func (m *provider) launchDelete(ctx context.Context, client proxmoxAPI, a store.
 		return a, proxmox.ErrUncertain
 	}
 	a.Unsent = false
-	marked, err := m.saveObservation(ctx, a, deletePhase(a), "", "")
+	marked, err := m.saveObservation(ctx, a, deletePhase(a), store.AgentDiagnostic{})
 	if err != nil {
 		return a, err
 	}
@@ -883,7 +857,7 @@ func (m *provider) launchDelete(ctx context.Context, client proxmoxAPI, a store.
 	if unsent(upid, err) {
 		durable, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		saved, saveErr := m.server.store.MarkAgentDeleteUnsent(durable, a.UID, a.Revision, a.OperationID, providerError(err))
+		saved, saveErr := m.server.store.MarkAgentDeleteUnsent(durable, a.UID, a.Revision, a.OperationID, providerDiagnostic(err))
 		if saveErr != nil {
 			return a, err
 		}
@@ -917,7 +891,7 @@ func deletePhase(a store.Agent) string {
 // сохранит проход (reconcilePass), а неснятая отметка отправки оставит исход
 // неизвестным.
 func (m *provider) leavePending(ctx context.Context, a store.Agent, phase string, err error) (store.Agent, error) {
-	saved, saveErr := m.saveObservation(ctx, a, phase, "", providerError(err))
+	saved, saveErr := m.saveObservation(ctx, a, phase, providerDiagnostic(err))
 	if saveErr != nil {
 		return a, err
 	}
@@ -934,6 +908,10 @@ type readinessWait struct {
 
 const readinessError = "The agent did not connect within two minutes after its container started. Stop and start the agent; if it repeats, check the brood-agent service in the container console in Proxmox."
 
+func readinessDiagnostic() store.AgentDiagnostic {
+	return store.AgentDiagnostic{Code: "agent_not_connected", Message: readinessError}
+}
+
 func (m *provider) waitReadiness(ctx context.Context, a store.Agent) (store.Agent, error) {
 	value, _ := m.readiness.LoadOrStore(a.UID, readinessWait{a.OperationID, time.Now()})
 	waiting := value.(readinessWait)
@@ -941,14 +919,14 @@ func (m *provider) waitReadiness(ctx context.Context, a store.Agent) (store.Agen
 		waiting = readinessWait{a.OperationID, time.Now()}
 		m.readiness.Store(a.UID, waiting)
 	}
-	phase, detail := "provisioning", ""
+	phase, detail := "provisioning", store.AgentDiagnostic{}
 	if time.Since(waiting.since) >= 2*time.Minute {
-		phase, detail = "error", readinessError
+		phase, detail = "error", readinessDiagnostic()
 	}
-	if a.Phase == phase && a.Error == detail {
+	if a.Phase == phase && a.ErrorCode == detail.Code && a.Error == detail.Message {
 		return a, nil
 	}
-	return m.saveObservation(ctx, a, phase, "", detail)
+	return m.saveObservation(ctx, a, phase, detail)
 }
 
 func (m *provider) finishCleanup(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {

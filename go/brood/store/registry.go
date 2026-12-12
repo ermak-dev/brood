@@ -60,12 +60,12 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version=%d`, want)); err != nil {
 			return fmt.Errorf("initialize schema version: %w", err)
 		}
-	case version == 112 && want == 115:
+	case version == 112 && want == 116:
 		if err := migrateAgents112(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
-	case version == 113 && want == 115:
+	case version == 113 && want == 116:
 		if err := migrateRoleFixtures113(ctx, tx); err != nil {
 			return err
 		}
@@ -73,8 +73,13 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 			return err
 		}
 		fallthrough
-	case version == 114 && want == 115:
+	case version == 114 && want == 116:
 		if err := migrateSubmission114(ctx, tx); err != nil {
+			return err
+		}
+		fallthrough
+	case version == 115 && want == 116:
+		if err := migrateDiagnostics115(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
