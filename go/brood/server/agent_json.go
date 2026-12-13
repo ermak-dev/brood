@@ -92,12 +92,12 @@ func agentPhase(a store.Agent) string {
 	return a.Phase
 }
 
-// agentView строит объект агента; project — имя проекта роя.
-func (s *Server) agentView(ctx context.Context, sw app.Swarm, project string, a store.Agent, p store.Pool) agentJSON {
+// toAgentJSON строит объект агента; project — имя проекта роя.
+func toAgentJSON(sw app.Swarm, project, role string, a store.Agent, p store.Pool) agentJSON {
 	return agentJSON{
 		BlockedActions: blockedActions(a, p),
 		Name:           a.Name, UID: a.UID, Swarm: sw.ID, SwarmName: sw.Name, ProjectID: sw.ProjectID, ProjectName: project,
-		Role: s.agentRoleName(ctx, a.Role), Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
+		Role: role, Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
 		Error: a.Error, ErrorCode: a.ErrorCode,
 		Pool: p.Name, Node: p.Source.Node, CTID: a.CTID, Profile: a.Template.Profile, Origin: a.Origin,
 		CPUMillicores: a.Resources.CPUMillicores, MemoryBytes: a.Resources.MemoryBytes, DiskBytes: a.Resources.DiskBytes,
@@ -116,26 +116,25 @@ func (s *Server) projectName(ctx context.Context, sw app.Swarm) string {
 
 // writeAgent отвечает одним агентом роя.
 func (s *Server) writeAgent(w http.ResponseWriter, r *http.Request, status int, sw app.Swarm, a store.Agent, p store.Pool) {
-	writeJSON(w, status, s.agentView(r.Context(), sw, s.projectName(r.Context(), sw), a, p))
+	writeJSON(w, status, toAgentJSON(sw, s.projectName(r.Context(), sw), s.agentRoleName(r.Context(), a.Role), a, p))
 }
 
-// agentsJSON — живые агенты роя с работой тех, что запущены.
-func (s *Server) agentsJSON(ctx context.Context, sw app.Swarm, project string) ([]agentJSON, error) {
-	actors, err := s.store.ListAgents(ctx, sw.ID)
+// agentsJSON обходит только разрешённые рои. На весь список один лимит опроса.
+func (s *Server) agentsJSON(ctx context.Context, swarms []app.Swarm, projects map[string]string) ([]agentJSON, error) {
+	rows, err := s.store.AgentListRows(ctx, swarmIDs(swarms))
 	if err != nil {
 		return nil, err
 	}
-	works := s.provider.agentWorks(ctx, actors, false)
-	out := []agentJSON{}
-	for _, a := range actors {
-		if a.Phase == "deleted" {
-			continue
-		}
-		p, err := s.store.GetPool(ctx, a.PoolUID)
-		if err != nil {
-			return nil, err
-		}
-		row := s.agentView(ctx, sw, project, a, p)
+	byID := make(map[string]app.Swarm, len(swarms))
+	for _, sw := range swarms {
+		byID[sw.ID] = sw
+	}
+	works := s.provider.agentWorks(ctx, rows, false)
+	out := make([]agentJSON, 0, len(rows))
+	for _, a := range rows {
+		sw := byID[a.SwarmID]
+		pool := store.Pool{Name: a.PoolName, State: a.PoolState, Source: store.SourceSnapshot{Node: a.PoolNode}}
+		row := toAgentJSON(sw, projects[sw.ProjectID], a.RoleName, a.Agent, pool)
 		if work, ok := works[a.UID]; ok {
 			row.Work = &work
 		}

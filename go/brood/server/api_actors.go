@@ -90,7 +90,7 @@ func (s *Server) handleSwarmAgents(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		agents, err := s.agentsJSON(r.Context(), sw, s.projectName(r.Context(), sw))
+		agents, err := s.agentsJSON(r.Context(), []app.Swarm{sw}, map[string]string{sw.ProjectID: s.projectName(r.Context(), sw)})
 		if err != nil {
 			apiError(w, r, err)
 			return

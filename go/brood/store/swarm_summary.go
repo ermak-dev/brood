@@ -6,9 +6,11 @@ import (
 	"fmt"
 )
 
-// SwarmSummary is the number of live workers of a swarm.
+// SwarmSummary contains public list fields for an authorized swarm.
 type SwarmSummary struct {
-	AgentCount int64
+	AgentCount    int64
+	OwnerUsername string
+	PublicKey     string
 }
 
 // SwarmSummaries returns the summary of each named swarm in one query. A
@@ -24,8 +26,10 @@ func (s *Store) SwarmSummaries(ctx context.Context, ids []string) (map[string]Sw
 		return nil, err
 	}
 	rows, err := s.conn(ctx).QueryContext(ctx, `
-		SELECT s.id, (SELECT COUNT(*) FROM agents a WHERE a.swarm_id = s.id AND a.phase <> 'deleted')
-		FROM swarms s WHERE s.id IN (SELECT value FROM json_each(?))`, string(set))
+		SELECT s.id, u.username, COALESCE(k.public_key,''), (SELECT COUNT(*) FROM agents a WHERE a.swarm_id = s.id AND a.phase <> 'deleted')
+		FROM swarms s JOIN users u ON u.id=s.owner_id
+		LEFT JOIN swarm_ssh_keys k ON k.swarm_id=s.id
+		WHERE s.id IN (SELECT value FROM json_each(?))`, string(set))
 	if err != nil {
 		return nil, fmt.Errorf("swarm summaries: %w", err)
 	}
@@ -33,7 +37,7 @@ func (s *Store) SwarmSummaries(ctx context.Context, ids []string) (map[string]Sw
 	for rows.Next() {
 		var id string
 		var summary SwarmSummary
-		if err := rows.Scan(&id, &summary.AgentCount); err != nil {
+		if err := rows.Scan(&id, &summary.OwnerUsername, &summary.PublicKey, &summary.AgentCount); err != nil {
 			return nil, fmt.Errorf("swarm summaries: %w", err)
 		}
 		out[id] = summary

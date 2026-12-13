@@ -402,37 +402,18 @@ func (s *Server) handleProjectSwarms(w http.ResponseWriter, r *http.Request) {
 // которые список уже показывает вызывающему. Рой без сводки исчез из базы
 // между чтениями: его больше нет, и в список он не попадает.
 func (s *Server) writeSwarms(w http.ResponseWriter, r *http.Request, swarms []app.Swarm) {
-	ids := make([]string, 0, len(swarms))
-	for _, sw := range swarms {
-		ids = append(ids, sw.ID)
-	}
-	summaries, err := s.store.SwarmSummaries(r.Context(), ids)
+	summaries, err := s.store.SwarmSummaries(r.Context(), swarmIDs(swarms))
 	if err != nil {
 		apiError(w, r, err)
 		return
 	}
 	out := make([]swarmRowJSON, 0, len(swarms))
-	owners := make(map[string]string)
 	for _, sw := range swarms {
 		summary, ok := summaries[sw.ID]
 		if !ok {
 			continue
 		}
-		username, ok := owners[sw.OwnerID]
-		if !ok {
-			owner, err := s.store.GetUser(r.Context(), sw.OwnerID)
-			if err != nil {
-				apiError(w, r, err)
-				return
-			}
-			username = owner.Username
-			owners[sw.OwnerID] = username
-		}
-		row, err := s.swarmWithPublicKey(r.Context(), sw, username)
-		if err != nil {
-			apiError(w, r, err)
-			return
-		}
+		row := summarizedSwarm(sw, summary)
 		out = append(out, swarmRowJSON{swarmJSON: row, AgentCount: summary.AgentCount})
 	}
 	writeJSON(w, http.StatusOK, out)
