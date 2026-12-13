@@ -15,8 +15,7 @@ export interface AuthState {
   username: string;
   isSuperuser: boolean;
   apiBase: string;
-  managementKey: string;
-  rememberPassword: boolean;
+  sessionRevision: number;
   serverVersion: string | null;
   serverBuildDate: string | null;
   supportsPlugin: boolean;

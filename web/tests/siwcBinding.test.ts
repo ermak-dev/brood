@@ -181,7 +181,7 @@ describe('SIWC binding', () => {
       'sameConnection()',
       'current.isAuthenticated',
       'current.apiBase',
-      'current.managementKey',
+      'current.sessionRevision',
       'cancel: api.cancel',
       'startup.close()',
       'startRef.current?.start()',

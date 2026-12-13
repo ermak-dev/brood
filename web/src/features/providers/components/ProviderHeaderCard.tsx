@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { IconLoader2, IconPlus, IconRefreshCw } from '@/components/ui/icons';
-import styles from './ProviderHeaderCard.module.scss';
+import { PageHeader } from '@/components/ui/PageHeader';
+import styles from '@/components/ui/PageHeader.module.scss';
 
 interface ProviderHeaderCardProps {
   totalActive: number;
@@ -26,54 +27,39 @@ export function ProviderHeaderCard({
   const { t } = useTranslation();
 
   return (
-    <section className={styles.card}>
-      <div className={styles.row}>
-        <div className={styles.titleArea}>
-          <h1 className={styles.title}>{t('providersPage.header.title')}</h1>
-        </div>
-        <div className={styles.actions}>
+    <PageHeader
+      title={t('providersPage.header.title')}
+      meta={[
+        t('providersPage.header.activeResources', { active: totalActive, total: totalResources }),
+        t('providersPage.header.providerFamilies', { count: providerFamilies }),
+        t('providersPage.header.updatedAt', { time: updatedAtLabel }),
+      ]}
+      actions={
+        <>
           <button
             type="button"
-            className={`${styles.btn} ${styles.btnOutline}`}
+            className={styles.ghostAction}
             onClick={onRefresh}
             disabled={isFetching}
-            aria-label={
-              isFetching ? t('providersPage.actions.syncing') : t('providersPage.actions.refresh')
-            }
           >
-            <span className={`${styles.btnIcon} ${isFetching ? styles.spin : ''}`.trim()}>
-              {isFetching ? <IconLoader2 size={16} /> : <IconRefreshCw size={16} />}
-            </span>
-            <span>
-              {isFetching ? t('providersPage.actions.syncing') : t('providersPage.actions.refresh')}
-            </span>
+            {isFetching ? (
+              <IconLoader2 className={styles.spinning} size={16} />
+            ) : (
+              <IconRefreshCw size={16} />
+            )}
+            {t(isFetching ? 'providersPage.actions.syncing' : 'providersPage.actions.refresh')}
           </button>
           <button
             type="button"
-            className={`${styles.btn} ${styles.btnPrimary}`}
+            className={styles.primaryAction}
             onClick={onNew}
             disabled={isNewDisabled}
           >
             <IconPlus size={16} />
-            <span>{t('providersPage.actions.new')}</span>
+            {t('providersPage.actions.new')}
           </button>
-        </div>
-      </div>
-
-      <div className={styles.chips}>
-        <span className={`${styles.chip} ${styles.chipPrimary}`}>
-          {t('providersPage.header.activeResources', {
-            active: totalActive,
-            total: totalResources,
-          })}
-        </span>
-        <span className={styles.chip}>
-          {t('providersPage.header.providerFamilies', { count: providerFamilies })}
-        </span>
-        <span className={styles.chip}>
-          {t('providersPage.header.updatedAt', { time: updatedAtLabel })}
-        </span>
-      </div>
-    </section>
+        </>
+      }
+    />
   );
 }

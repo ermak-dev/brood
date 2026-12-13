@@ -96,7 +96,7 @@ describe('connectivity test models are not backend configuration', () => {
     };
     const state = backend([group], 'codex');
     const current = normalizeProviderGroups([group])[0] as ProviderKeyConfig;
-    await providersApi.updateCodexConfig(current.apiKey, current.baseUrl, {
+    await providersApi.updateKey('codex', current.apiKey, current.baseUrl, {
       ...current,
       priority: 2,
     });

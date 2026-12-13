@@ -11,22 +11,16 @@ import {
   type ConfigEditorMode,
   type ConfigTabId,
 } from './constants';
-import { CONFIG_FIELD_SEARCH_INDEX, type VisualSectionId } from './searchIndex';
+import { CONFIG_FIELD_SEARCH_INDEX } from './searchIndex';
 
 /** 可视化编辑器暴露的配置项总数（头部 meta 行的「N 项配置」）。 */
 export const CONFIG_FIELD_COUNT = CONFIG_FIELD_SEARCH_INDEX.length;
 
 /** 叶值键（= useVisualConfig dirtyFields 的键）→ fieldId 反查表。 */
-const VALUE_KEY_TO_FIELD_ID: ReadonlyMap<string, string> = (() => {
-  const map = new Map<string, string>();
-  for (const [fieldId, valueKeys] of Object.entries(FIELD_VALUE_KEYS)) {
-    for (const valueKey of valueKeys) map.set(valueKey, fieldId);
-  }
-  return map;
-})();
-
-const FIELD_ID_TO_SECTION: ReadonlyMap<string, VisualSectionId> = new Map(
-  CONFIG_FIELD_SEARCH_INDEX.map((entry) => [entry.fieldId, entry.sectionId])
+const FIELD_BY_VALUE_KEY = new Map(
+  CONFIG_FIELD_SEARCH_INDEX.flatMap((entry) =>
+    FIELD_VALUE_KEYS[entry.fieldId].map((key) => [key, entry] as const)
+  )
 );
 
 const COMMON_FIELD_ID_SET: ReadonlySet<string> = new Set<string>(COMMON_FIELD_IDS);
@@ -40,11 +34,10 @@ const COMMON_VALUE_KEYS: ReadonlySet<string> = new Set(
 export function resolveDirtyTabs(dirtyFields: ReadonlySet<string>): ReadonlySet<ConfigTabId> {
   const tabs = new Set<ConfigTabId>();
   for (const valueKey of dirtyFields) {
-    const fieldId = VALUE_KEY_TO_FIELD_ID.get(valueKey);
-    if (!fieldId) continue;
-    const sectionId = FIELD_ID_TO_SECTION.get(fieldId);
-    if (sectionId) tabs.add(sectionId);
-    if (COMMON_FIELD_ID_SET.has(fieldId)) tabs.add('common');
+    const field = FIELD_BY_VALUE_KEY.get(valueKey);
+    if (!field) continue;
+    tabs.add(field.sectionId);
+    if (COMMON_FIELD_ID_SET.has(field.fieldId)) tabs.add('common');
   }
   return tabs;
 }

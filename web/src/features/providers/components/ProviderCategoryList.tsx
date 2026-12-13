@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next';
+import { Select } from '@/components/ui/Select';
 import { PROVIDER_LOGOS } from '../brandLogos';
 import type { ProviderBrand, ProviderGroup } from '../types';
 import styles from './ProviderCategoryList.module.scss';
 
 interface ProviderCategoryListProps {
+  compact?: boolean;
   groups: ProviderGroup[];
   activeBrand: ProviderBrand;
   onSelect: (brand: ProviderBrand) => void;
@@ -13,7 +15,12 @@ const QUICK_FILL_BRAND_ORDER: readonly ProviderBrand[] = ['fennoAI', 'qiniuCloud
 
 const QUICK_FILL_BRANDS: ReadonlySet<ProviderBrand> = new Set(QUICK_FILL_BRAND_ORDER);
 
-export function ProviderCategoryList({ groups, activeBrand, onSelect }: ProviderCategoryListProps) {
+export function ProviderCategoryList({
+  groups,
+  activeBrand,
+  onSelect,
+  compact,
+}: ProviderCategoryListProps) {
   const { t } = useTranslation();
 
   const quickFillGroups = groups
@@ -24,12 +31,35 @@ export function ProviderCategoryList({ groups, activeBrand, onSelect }: Provider
     );
   const providerGroups = groups.filter((g) => !QUICK_FILL_BRANDS.has(g.id));
 
+  const counts = ({ resources }: ProviderGroup) =>
+    t('providersPage.categories.activeCount', {
+      active: resources.filter((item) => !item.disabled).length,
+      total: resources.length,
+    });
+
+  if (compact) {
+    return (
+      <Select
+        ariaLabel={t('providersPage.categories.title')}
+        value={activeBrand}
+        options={[...providerGroups, ...quickFillGroups].map((group) => {
+          const parts = [t(`providersPage.providerNames.${group.id}`), counts(group)];
+          if (QUICK_FILL_BRANDS.has(group.id)) parts.push(t('providersPage.categories.quickFill'));
+          return { value: group.id, label: parts.join(' · ') };
+        })}
+        onChange={(value) => {
+          const group = groups.find(({ id }) => id === value);
+          if (group) onSelect(group.id);
+        }}
+      />
+    );
+  }
+
   const renderGroups = (items: ProviderGroup[]) => (
     <div className={styles.list}>
       {items.map((group) => {
         const active = group.id === activeBrand;
         const total = group.resources.length;
-        const activeCount = group.resources.filter((r) => !r.disabled).length;
         const logo = PROVIDER_LOGOS[group.id];
         const itemClass = [
           styles.item,
@@ -82,12 +112,7 @@ export function ProviderCategoryList({ groups, activeBrand, onSelect }: Provider
                 <span className={styles.itemTitle}>
                   {t(`providersPage.providerNames.${group.id}`)}
                 </span>
-                <span className={styles.itemSubtitle}>
-                  {t('providersPage.categories.activeCount', {
-                    active: activeCount,
-                    total,
-                  })}
-                </span>
+                <span className={styles.itemSubtitle}>{counts(group)}</span>
               </span>
             </span>
             <span

@@ -68,18 +68,10 @@ test.each(['gemini', 'interactions', 'claude', 'codex', 'meta', 'xai'] as const)
       keys: [{ 'api-key': 'fixture-key', models: [rawModel] }],
     });
     const config = normalizeProviderGroups([stored()])[0] as ProviderKeyConfig;
-    const update = {
-      gemini: providersApi.updateGeminiKey,
-      interactions: providersApi.updateInteractionsKey,
-      claude: providersApi.updateClaudeConfig,
-      codex: providersApi.updateCodexConfig,
-      meta: providersApi.updateMetaConfig,
-      xai: providersApi.updateXAIConfig,
-    }[family];
-    await update(config.apiKey, config.baseUrl, { ...config, priority: 4 });
+    await providersApi.updateKey(family, config.apiKey, config.baseUrl, { ...config, priority: 4 });
     expect((stored().keys as ProviderKeyConfig[])[0].models).toEqual([rawModel]);
     const current = normalizeProviderGroups([stored()])[0] as ProviderKeyConfig;
-    await update(current.apiKey, undefined, {
+    await providersApi.updateKey(family, current.apiKey, undefined, {
       ...current,
       models: [
         {
@@ -109,7 +101,7 @@ test('Vertex serializes only supported model attributes with canonical thinking 
     keys: [{ 'api-key': 'fixture-key', models: [{ name: 'm', alias: 'alias' }] }],
   });
   const config = normalizeProviderGroups([stored()])[0] as ProviderKeyConfig;
-  await providersApi.updateVertexConfig(config.apiKey, undefined, {
+  await providersApi.updateKey('vertex', config.apiKey, undefined, {
     ...config,
     models: [
       {

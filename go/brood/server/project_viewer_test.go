@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -53,5 +55,31 @@ func TestProjectReadAccess(t *testing.T) {
 				t.Errorf("%q reading %s: got %d, want %d", name, path, w.Code, want)
 			}
 		}
+	}
+}
+
+func TestPublicUserRows(t *testing.T) {
+	if rows := publicUserRows(nil); rows == nil || len(rows) != 0 {
+		t.Fatal("an empty list must encode as []")
+	}
+	name := "Ada"
+	users := []store.User{
+		{ID: "private", Username: "a", PasswordHash: "secret", IsAdmin: true},
+		{Username: "b", DisplayName: &name, Disabled: true},
+	}
+	data, err := json.Marshal(publicUserRows(users))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{
+		{"username": "a", "display_name": "", "is_admin": true, "disabled": false},
+		{"username": "b", "display_name": "Ada", "is_admin": false, "disabled": true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("unexpected public fields: %s", data)
 	}
 }

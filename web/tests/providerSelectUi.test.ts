@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Select } from '@/components/ui/Select';
+import { ProviderCategoryList } from '@/features/providers/components/ProviderCategoryList';
+import { codexToResource } from '@/features/providers/adapters';
+import '@/i18n';
 
 test('Provider advanced editors consistently use the shared Select instead of native menus', () => {
   for (const file of [
@@ -46,4 +49,30 @@ test('shared Select forwards validation, labels and disabled state to its trigge
   expect(markup).toContain('aria-invalid="true"');
   expect(markup).toContain('disabled=""');
   expect(markup).toContain('>Stop</span>');
+});
+
+test('compact provider navigation shows the selected family and its active count', () => {
+  const active = codexToResource({ apiKey: 'fixture' }, 0);
+  const disabled = codexToResource({ apiKey: 'other', excludedModels: ['*'] }, 1);
+  const render = (compact: boolean) =>
+    renderToStaticMarkup(
+      createElement(ProviderCategoryList, {
+        compact,
+        activeBrand: 'codex',
+        onSelect: () => {},
+        groups: [
+          { id: 'gemini', resources: [] },
+          { id: 'codex', resources: [active, disabled] },
+        ],
+      })
+    );
+  const compact = render(true);
+  expect(compact).toContain('aria-haspopup="listbox"');
+  expect(compact).toContain('Codex');
+  expect(compact).toContain('1/2');
+  expect(compact).not.toContain('<aside');
+  const wide = render(false);
+  expect(wide).toContain('aria-current="page"');
+  expect(wide).toContain('Gemini');
+  expect(wide).not.toContain('aria-haspopup="listbox"');
 });

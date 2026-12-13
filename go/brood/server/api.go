@@ -525,20 +525,25 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		apiError(w, r, err)
 		return
 	}
-	type row struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		IsAdmin     bool   `json:"is_admin"`
-		Disabled    bool   `json:"disabled"`
-	}
-	out := make([]row, 0, len(users))
+	writeJSON(w, http.StatusOK, publicUserRows(users))
+}
+
+type publicUser struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	IsAdmin     bool   `json:"is_admin"`
+	Disabled    bool   `json:"disabled"`
+}
+
+func publicUserRows(users []store.User) []publicUser {
+	out := make([]publicUser, 0, len(users))
 	for _, u := range users {
 		display := ""
 		if u.DisplayName != nil {
 			display = *u.DisplayName
 		}
-		out = append(out, row{Username: u.Username, DisplayName: display,
+		out = append(out, publicUser{Username: u.Username, DisplayName: display,
 			IsAdmin: u.IsAdmin, Disabled: u.Disabled})
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }

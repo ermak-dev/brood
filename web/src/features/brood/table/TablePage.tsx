@@ -24,7 +24,8 @@ import { errorMessage } from '@/services/brood/http';
 import { useNotificationStore } from '@/stores';
 import type { Resource } from '../hooks';
 import { IconChevronRight, IconHelp } from '../icons';
-import { PageHeader, type BadgeTone, type Icon } from '../ui';
+import { PageHeader } from '@/components/ui/PageHeader';
+import type { BadgeTone, Icon } from '../ui';
 import { ConfirmDialog, type Confirmation } from './dialogs';
 import { EntityPanel, type PanelAction, type PanelSpec } from './EntityPanel';
 import { useTableQuery, type SortState } from './useTableQuery';
@@ -432,7 +433,6 @@ export function TablePage<T>({
             ))}
           </ol>
         )}
-        {createButton}
       </div>
     );
   } else {

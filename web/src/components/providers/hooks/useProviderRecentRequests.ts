@@ -32,14 +32,14 @@ const createProviderRecentRequestsCache = (): ProviderRecentRequestsCache => ({
 
 export const createProviderRecentRequestsCacheController = () => {
   let currentApiBase = '';
-  let currentManagementKey = '';
+  let currentSessionRevision = -1;
   let currentCache = createProviderRecentRequestsCache();
 
   return {
-    forScope(apiBase: string, managementKey: string): ProviderRecentRequestsCache {
-      if (apiBase !== currentApiBase || managementKey !== currentManagementKey) {
+    forScope(apiBase: string, sessionRevision: number): ProviderRecentRequestsCache {
+      if (apiBase !== currentApiBase || sessionRevision !== currentSessionRevision) {
         currentApiBase = apiBase;
-        currentManagementKey = managementKey;
+        currentSessionRevision = sessionRevision;
         currentCache = createProviderRecentRequestsCache();
       }
       return currentCache;
@@ -104,10 +104,10 @@ const fetchProviderRecentRequests = async (
 export function useProviderRecentRequests(options: UseProviderRecentRequestsOptions = {}) {
   const enabled = options.enabled ?? true;
   const apiBase = useAuthStore((state) => state.apiBase);
-  const managementKey = useAuthStore((state) => state.managementKey);
+  const sessionRevision = useAuthStore((state) => state.sessionRevision);
   const cache = useMemo(
-    () => providerRecentRequestsCacheController.forScope(apiBase, managementKey),
-    [apiBase, managementKey]
+    () => providerRecentRequestsCacheController.forScope(apiBase, sessionRevision),
+    [apiBase, sessionRevision]
   );
   const [usageState, setUsageState] = useState(() => ({
     cache,

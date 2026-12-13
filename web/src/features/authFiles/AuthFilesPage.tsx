@@ -598,7 +598,7 @@ export function AuthFilesPage() {
         onRefresh={() => void handleHeaderRefresh()}
         refreshingCredentials={refreshingAllCredentials}
         credentialRefreshDisabled={Object.keys(manualRefreshing).length > 0}
-        onRefreshCredentials={handleRefreshAllCredentials}
+        onRefreshCredentials={isFirstRunEmpty ? undefined : handleRefreshAllCredentials}
       />
       <AuthFileRefreshResults results={refreshResults} onClose={closeRefreshResults} />
       <input
@@ -610,54 +610,57 @@ export function AuthFilesPage() {
         onChange={handleFileChange}
       />
 
-      <VaultPulse files={files} statusBarCache={statusBarCache} />
+      {!isFirstRunEmpty && <VaultPulse files={files} statusBarCache={statusBarCache} />}
 
       <section className={styles.workbench} aria-label={t('auth_files.title_section')}>
-        <ProviderTabs
-          types={existingTypes}
-          counts={typeCounts}
-          active={normalizedFilter}
-          resolvedTheme={resolvedTheme}
-          onChange={(type) => {
-            setFilter(type);
-            setPage(1);
-          }}
-        />
+        {!isFirstRunEmpty && (
+          <>
+            <ProviderTabs
+              types={existingTypes}
+              counts={typeCounts}
+              active={normalizedFilter}
+              resolvedTheme={resolvedTheme}
+              onChange={(type) => {
+                setFilter(type);
+                setPage(1);
+              }}
+            />
 
-        <AuthFilesToolbar
-          search={search}
-          onSearchChange={(value) => {
-            setSearch(value);
-            setPage(1);
-          }}
-          statusFilterMode={statusFilterMode}
-          statusFilterOptions={statusFilterOptions}
-          onStatusFilterChange={handleStatusFilterModeChange}
-          sortMode={sortMode}
-          sortOptions={sortOptions}
-          onSortModeChange={handleSortModeChange}
-          pageSizeInput={pageSizeInput}
-          onPageSizeInputChange={handlePageSizeChange}
-          onPageSizeCommit={commitPageSizeInput}
-          compactMode={compactMode}
-          onCompactModeChange={setCompactMode}
-          deleteLabel={deleteAllButtonLabel}
-          deleteDisabled={disableControls || loading || deletingAll || files.length === 0}
-          deleteLoading={deletingAll}
-          onDelete={() =>
-            handleDeleteAll({
-              filter,
-              problemOnly,
-              disabledOnly,
-              enabledOnly,
-              onResetFilterToAll: () => setFilter('all'),
-              onResetProblemOnly: () => setStatusFilterMode('all'),
-              onResetDisabledOnly: () => setStatusFilterMode('all'),
-              onResetEnabledOnly: () => setStatusFilterMode('all'),
-            })
-          }
-        />
-
+            <AuthFilesToolbar
+              search={search}
+              onSearchChange={(value) => {
+                setSearch(value);
+                setPage(1);
+              }}
+              statusFilterMode={statusFilterMode}
+              statusFilterOptions={statusFilterOptions}
+              onStatusFilterChange={handleStatusFilterModeChange}
+              sortMode={sortMode}
+              sortOptions={sortOptions}
+              onSortModeChange={handleSortModeChange}
+              pageSizeInput={pageSizeInput}
+              onPageSizeInputChange={handlePageSizeChange}
+              onPageSizeCommit={commitPageSizeInput}
+              compactMode={compactMode}
+              onCompactModeChange={setCompactMode}
+              deleteLabel={deleteAllButtonLabel}
+              deleteDisabled={disableControls || loading || deletingAll || files.length === 0}
+              deleteLoading={deletingAll}
+              onDelete={() =>
+                handleDeleteAll({
+                  filter,
+                  problemOnly,
+                  disabledOnly,
+                  enabledOnly,
+                  onResetFilterToAll: () => setFilter('all'),
+                  onResetProblemOnly: () => setStatusFilterMode('all'),
+                  onResetDisabledOnly: () => setStatusFilterMode('all'),
+                  onResetEnabledOnly: () => setStatusFilterMode('all'),
+                })
+              }
+            />
+          </>
+        )}
         {error && (
           <div className={styles.errorBanner} role="alert">
             {error}
@@ -675,18 +678,9 @@ export function AuthFilesPage() {
             title={t('auth_files.empty_title')}
             description={t('auth_files.empty_desc')}
             action={
-              <div className={styles.emptyActions}>
-                <Button
-                  size="sm"
-                  onClick={handleUploadClick}
-                  disabled={disableControls || uploading}
-                >
-                  {t('auth_files.upload_button')}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => navigate('/oauth')}>
-                  {t('auth_files.empty_oauth_link')}
-                </Button>
-              </div>
+              <Button variant="ghost" size="sm" onClick={() => navigate('/oauth')}>
+                {t('auth_files.empty_oauth_link')}
+              </Button>
             }
           />
         ) : isNoResults ? (

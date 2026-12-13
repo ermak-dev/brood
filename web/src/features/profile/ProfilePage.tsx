@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useAdministrator } from '@/features/brood/hooks';
-import { PageHeader } from '@/features/brood/ui';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useAuthStore } from '@/stores';
 import { TelegramSection } from './TelegramSection';
 import styles from '@/features/brood/brood.module.scss';

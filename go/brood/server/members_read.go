@@ -24,19 +24,5 @@ func (s *Server) handleMemberList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, r, err)
 		return
 	}
-	type member struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		IsAdmin     bool   `json:"is_admin"`
-		Disabled    bool   `json:"disabled"`
-	}
-	out := make([]member, 0, len(members))
-	for _, user := range members {
-		displayName := ""
-		if user.DisplayName != nil {
-			displayName = *user.DisplayName
-		}
-		out = append(out, member{user.Username, displayName, user.IsAdmin, user.Disabled})
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, publicUserRows(members))
 }

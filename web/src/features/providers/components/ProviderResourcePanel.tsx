@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { IconExternalLink, IconPlus, IconSearch } from '@/components/ui/icons';
+import { IconExternalLink, IconSearch } from '@/components/ui/icons';
 import type { ProviderRecentUsageMap } from '@/components/providers/utils';
 import { PROVIDER_LOGOS } from '../brandLogos';
 import { getKimiAffiliateUrl } from '../kimi';
@@ -23,6 +24,7 @@ export interface ProviderPanelControls {
 
 interface ProviderResourcePanelProps {
   group: ProviderGroup;
+  picker?: ReactNode;
   filter: string;
   onFilterChange: (value: string) => void;
   filteredResources: ProviderResource[];
@@ -34,11 +36,11 @@ interface ProviderResourcePanelProps {
   onEdit: (resource: ProviderResource) => void;
   onDelete: (resource: ProviderResource) => void;
   onToggleDisabled?: (resource: ProviderResource, disabled: boolean) => void;
-  onCreate: () => void;
 }
 
 export function ProviderResourcePanel({
   group,
+  picker,
   filter,
   onFilterChange,
   filteredResources,
@@ -50,7 +52,6 @@ export function ProviderResourcePanel({
   onEdit,
   onDelete,
   onToggleDisabled,
-  onCreate,
 }: ProviderResourcePanelProps) {
   const { t, i18n } = useTranslation();
   const logo = PROVIDER_LOGOS[group.id];
@@ -96,7 +97,11 @@ export function ProviderResourcePanel({
           ) : null}
         </>
       ) : null}
-      <h2 className={styles.title}>{providerTitle}</h2>
+      {!showSponsorDashboardLink && picker ? (
+        picker
+      ) : (
+        <h2 className={styles.title}>{providerTitle}</h2>
+      )}
       {showSponsorDashboardLink ? (
         <IconExternalLink className={styles.titleExternalIcon} size={16} />
       ) : null}
@@ -156,20 +161,22 @@ export function ProviderResourcePanel({
               </>
             ) : null}
           </div>
-          <div className={styles.searchWrap}>
-            <span className={styles.searchIcon} aria-hidden="true">
-              <IconSearch size={16} />
-            </span>
-            <input
-              type="search"
-              className={styles.searchInput}
-              value={filter}
-              onChange={(event) => onFilterChange(event.target.value)}
-              placeholder={t('providersPage.table.filterPlaceholder')}
-            />
-          </div>
+          {(hasProviderInfo || filter) && (
+            <div className={styles.searchWrap}>
+              <span className={styles.searchIcon} aria-hidden="true">
+                <IconSearch size={16} />
+              </span>
+              <input
+                type="search"
+                className={styles.searchInput}
+                value={filter}
+                onChange={(event) => onFilterChange(event.target.value)}
+                placeholder={t('providersPage.table.filterPlaceholder')}
+              />
+            </div>
+          )}
         </div>
-        {toolbarControls ? (
+        {toolbarControls && hasProviderInfo ? (
           <div className={styles.headerToolbarRow}>
             <ProviderResourceToolbar
               key={group.id}
@@ -188,8 +195,8 @@ export function ProviderResourcePanel({
       {filteredResources.length === 0 ? (
         <div className={styles.empty}>
           <div>{emptyText}</div>
-          <div className={styles.emptyAction}>
-            {showSponsorRegistrationLink ? (
+          {showSponsorRegistrationLink && (
+            <div className={styles.emptyAction}>
               <a
                 className={`${styles.emptyActionButton} ${styles.emptyActionButtonEmphasis}`}
                 href={APIKEY_FUN_AFFILIATE_URL}
@@ -199,13 +206,8 @@ export function ProviderResourcePanel({
                 <IconExternalLink size={16} />
                 <span>{t('providersPage.sponsor.registerLink')}</span>
               </a>
-            ) : (
-              <button type="button" className={styles.emptyActionButton} onClick={onCreate}>
-                <IconPlus size={16} />
-                <span>{t('providersPage.actions.new')}</span>
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       ) : (
         <ProviderResourceTable

@@ -84,12 +84,12 @@ describe('v8 provider groups', () => {
     };
     const b = backend('codex', [group]);
     const row = rows([group])[0];
-    await providersApi.updateCodexConfig(row.apiKey, row.baseUrl, { ...row, weight: 5 });
+    await providersApi.updateKey('codex', row.apiKey, row.baseUrl, { ...row, weight: 5 });
     expect(b.groups()).toEqual([
       { ...group, keys: [{ ...group.keys[0], weight: 5 }, group.keys[1]] },
     ]);
     const current = rows(b.groups())[0];
-    await providersApi.updateCodexConfig(current.apiKey, current.baseUrl, {
+    await providersApi.updateKey('codex', current.apiKey, current.baseUrl, {
       ...current,
       priority: 0,
       models: [{ name: 'model', alias: 'new' }],
@@ -112,7 +112,7 @@ describe('v8 provider groups', () => {
       const group = { name: 'team', keys: [key] };
       const b = backend('codex', [group]);
       const row = rows([group])[0];
-      await providersApi.updateCodexConfig(row.apiKey, row.baseUrl, {
+      await providersApi.updateKey('codex', row.apiKey, row.baseUrl, {
         ...row,
         weight: 5,
         websockets: false,
@@ -131,7 +131,7 @@ describe('v8 provider groups', () => {
     };
     const b = backend('codex', [group]);
     const row = rows([group])[0];
-    await providersApi.updateCodexConfig(row.apiKey, undefined, {
+    await providersApi.updateKey('codex', row.apiKey, undefined, {
       ...row,
       models: undefined,
       headers: undefined,
@@ -156,11 +156,11 @@ describe('v8 provider groups', () => {
     const other = { name: 'two', keys: [{ 'api-key': 'same', weight: 3 }] };
     const [first, second] = rows([group]);
     const b = backend('codex', [other, group]);
-    await providersApi.updateCodexConfig(first.apiKey, undefined, { ...first, weight: 4 });
-    await providersApi.deleteCodexConfig(second.apiKey, undefined, second.source);
+    await providersApi.updateKey('codex', first.apiKey, undefined, { ...first, weight: 4 });
+    await providersApi.deleteKey('codex', second.apiKey, undefined, second.source);
     expect(b.groups()[1]).toEqual({ ...group, keys: [{ 'api-key': 'same', weight: 4 }] });
     await expect(
-      providersApi.updateCodexConfig(first.apiKey, undefined, { ...first, weight: 5 })
+      providersApi.updateKey('codex', first.apiKey, undefined, { ...first, weight: 5 })
     ).rejects.toThrow();
     expect(b.writes).toHaveLength(2);
   });
@@ -170,7 +170,7 @@ describe('v8 provider groups', () => {
     const b = backend('codex', [group, group]);
     const row = rows([group])[0];
     await expect(
-      providersApi.deleteCodexConfig(row.apiKey, undefined, row.source)
+      providersApi.deleteKey('codex', row.apiKey, undefined, row.source)
     ).rejects.toThrow();
     expect(b.writes).toHaveLength(0);
   });
@@ -182,7 +182,7 @@ describe('v8 provider groups', () => {
       expect(url).toBe('/config/api-keys/gemini');
       written = data;
     }) as typeof apiClient.put;
-    await providersApi.createGeminiKey({
+    await providersApi.createKey('gemini', {
       apiKey: 'fixture',
       baseUrl: 'https://example.invalid',
       priority: 3,
@@ -229,7 +229,7 @@ describe('v8 provider groups', () => {
       wrote = true;
     }) as typeof apiClient.put;
     try {
-      await expect(providersApi.createCodexConfig({ apiKey: 'fixture' })).rejects.toThrow();
+      await expect(providersApi.createKey('codex', { apiKey: 'fixture' })).rejects.toThrow();
       expect(wrote).toBe(false);
     } finally {
       useAuthStore.getState = getState;
@@ -249,7 +249,7 @@ describe('v8 provider groups', () => {
       wrote = true;
     }) as typeof apiClient.put;
     try {
-      await expect(providersApi.createCodexConfig({ apiKey: 'fixture' })).rejects.toMatchObject({
+      await expect(providersApi.createKey('codex', { apiKey: 'fixture' })).rejects.toMatchObject({
         name: 'AbortError',
       });
       expect(wrote).toBe(false);
@@ -258,51 +258,43 @@ describe('v8 provider groups', () => {
     }
   });
 
-  for (const [family, create, update, remove] of [
-    [
-      'interactions',
-      providersApi.createInteractionsKey,
-      providersApi.updateInteractionsKey,
-      providersApi.deleteInteractionsKey,
-    ],
-    [
-      'meta',
-      providersApi.createMetaConfig,
-      providersApi.updateMetaConfig,
-      providersApi.deleteMetaConfig,
-    ],
-    [
-      'xai',
-      providersApi.createXAIConfig,
-      providersApi.updateXAIConfig,
-      providersApi.deleteXAIConfig,
-    ],
-    [
-      'claude',
-      providersApi.createClaudeConfig,
-      providersApi.updateClaudeConfig,
-      providersApi.deleteClaudeConfig,
-    ],
-    [
-      'vertex',
-      providersApi.createVertexConfig,
-      providersApi.updateVertexConfig,
-      providersApi.deleteVertexConfig,
-    ],
-  ] as const) {
+  test('does not continue a batch after a previous session finishes its write', async () => {
+    backend('codex');
+    let writes = 0;
+    apiClient.put = (async () => {
+      writes++;
+      apiClient.startSession('https://other.invalid');
+    }) as typeof apiClient.put;
+    try {
+      const batch = async () => {
+        await providersApi.createKey('codex', { apiKey: 'fixture' });
+        await providersApi.createKey('codex', { apiKey: 'second' });
+      };
+      await expect(batch()).rejects.toMatchObject({ name: 'AbortError' });
+      expect(writes).toBe(1);
+    } finally {
+      apiClient.startSession('');
+    }
+  });
+
+  for (const family of ['interactions', 'meta', 'xai', 'claude', 'vertex'] as const) {
     test(`${family} create/update/delete retains the group and unknown key fields`, async () => {
       const b = backend(family);
-      await create({ apiKey: 'fixture', baseUrl: 'https://example.invalid', weight: 3 });
+      await providersApi.createKey(family, {
+        apiKey: 'fixture',
+        baseUrl: 'https://example.invalid',
+        weight: 3,
+      });
       const groups = b.groups();
       (groups[0].keys as Record<string, unknown>[])[0].future = true;
       const row = rows(groups)[0];
-      await update(row.apiKey, row.baseUrl, { ...row, weight: 6 });
+      await providersApi.updateKey(family, row.apiKey, row.baseUrl, { ...row, weight: 6 });
       expect((b.groups()[0].keys as Record<string, unknown>[])[0]).toMatchObject({
         weight: 6,
         future: true,
       });
       const current = rows(b.groups())[0];
-      await remove(current.apiKey, current.baseUrl, current.source);
+      await providersApi.deleteKey(family, current.apiKey, current.baseUrl, current.source);
       expect(b.groups()[0]).toEqual({
         name: `${family}-1`,
         'base-url': 'https://example.invalid',
@@ -334,14 +326,14 @@ test('identical group/key rows remain individually editable against the unchange
   const group = { name: 'same', keys: [{ 'api-key': 'same' }, { 'api-key': 'same' }] };
   const b = backend('codex', [group, group]);
   const row = rows(b.groups())[3];
-  await providersApi.updateCodexConfig(row.apiKey, undefined, { ...row, weight: 7 });
+  await providersApi.updateKey('codex', row.apiKey, undefined, { ...row, weight: 7 });
   expect(b.groups()[0]).toEqual(group);
   expect(b.groups()[1].keys).toEqual([{ 'api-key': 'same' }, { 'api-key': 'same', weight: 7 }]);
 });
 
 test('Claude fingerprint opt-in and clear do not erase unrelated persisted fields', async () => {
   const b = backend('claude');
-  await providersApi.createClaudeConfig({
+  await providersApi.createKey('claude', {
     apiKey: 'fixture',
     fingerprintProfile: 'claude-code-cli',
   });
@@ -349,7 +341,7 @@ test('Claude fingerprint opt-in and clear do not erase unrelated persisted field
   expect(keys[0]['fingerprint-profile']).toBe('claude-code-cli');
   keys[0].future = 'keep';
   const row = rows(b.groups())[0];
-  await providersApi.updateClaudeConfig(row.apiKey, undefined, {
+  await providersApi.updateKey('claude', row.apiKey, undefined, {
     ...row,
     fingerprintProfile: undefined,
   });
@@ -426,7 +418,7 @@ for (const inherited of [false, true]) {
     const group = { name: 'team', ...(inherited ? { headers } : {}), keys: [key] };
     const b = backend('codex', [group]);
     const row = rows([group])[0];
-    await providersApi.updateCodexConfig(row.apiKey, undefined, {
+    await providersApi.updateKey('codex', row.apiKey, undefined, {
       ...row,
       headers: { ...row.headers, Other: 'after' },
       models: [{ name: 'model', alias: 'after' }],

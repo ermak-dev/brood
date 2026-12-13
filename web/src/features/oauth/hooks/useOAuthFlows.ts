@@ -96,12 +96,11 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
   }, []);
 
   useEffect(() => {
-    // Invalidate synchronously on connection changes, including a new key on
-    // the same server. Never send cleanup requests through the new connection.
+    // Отмену старой операции нельзя отправлять через новую сессию.
     const unsubscribe = useAuthStore.subscribe((current, previous) => {
       if (
         current.apiBase !== previous.apiBase ||
-        current.managementKey !== previous.managementKey ||
+        current.sessionRevision !== previous.sessionRevision ||
         current.isAuthenticated !== previous.isAuthenticated
       ) {
         clearTimers();

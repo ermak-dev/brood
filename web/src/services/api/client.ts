@@ -26,6 +26,7 @@ class ApiClient {
   private apiBase: string = '';
   private managementKey: string = '';
   private connectionRevision = 0;
+  private readonly requestRevisions = new WeakMap<AxiosRequestConfig, number>();
 
   constructor(private readonly emitEvents: () => boolean = () => true) {
     this.instance = axios.create({
@@ -54,6 +55,14 @@ class ApiClient {
     } else {
       this.instance.defaults.timeout = REQUEST_TIMEOUT_MS;
     }
+  }
+
+  /** A new browser session invalidates pending requests even on the same origin. */
+  startSession(apiBase: string): number {
+    const revision = this.connectionRevision;
+    this.setConfig({ apiBase, managementKey: '' });
+    if (revision === this.connectionRevision) this.connectionRevision++;
+    return this.connectionRevision;
   }
 
   /** Guards read/modify/write operations across connection changes, including ABA switches. */
@@ -121,6 +130,13 @@ class ApiClient {
     return null;
   }
 
+  private canEmit(config?: AxiosRequestConfig): boolean {
+    return (
+      this.emitEvents() &&
+      (!config || this.requestRevisions.get(config) === this.connectionRevision)
+    );
+  }
+
   /**
    * Set request/response interceptors
    */
@@ -128,7 +144,7 @@ class ApiClient {
     // Request interceptor
     this.instance.interceptors.request.use(
       (config) => {
-        // Set baseURL
+        this.requestRevisions.set(config, this.connectionRevision);
         config.baseURL = this.apiBase;
 
         // Add authorization header
@@ -149,6 +165,7 @@ class ApiClient {
     // Response interceptor
     this.instance.interceptors.response.use(
       (response) => {
+        if (!this.canEmit(response.config)) return response;
         const headers = response.headers as Record<string, string | undefined>;
         const cpaVersion = this.readHeader(headers, CPA_VERSION_HEADER_KEYS);
         const cpaBuildDate = this.readHeader(headers, CPA_BUILD_DATE_HEADER_KEYS);
@@ -157,14 +174,14 @@ class ApiClient {
         const supportsPlugin = this.readBooleanHeader(headers, CPA_SUPPORT_PLUGIN_HEADER_KEYS);
 
         // Dispatch version updates for store consumers
-        if (this.emitEvents() && (version || buildDate)) {
+        if (version || buildDate) {
           window.dispatchEvent(
             new CustomEvent('server-version-update', {
               detail: { version: version || null, buildDate: buildDate || null },
             })
           );
         }
-        if (this.emitEvents() && supportsPlugin !== null) {
+        if (supportsPlugin !== null) {
           window.dispatchEvent(
             new CustomEvent('server-plugin-support-update', {
               detail: { supportsPlugin },
@@ -194,7 +211,7 @@ class ApiClient {
       apiError.data = responseData;
 
       // Dispatch logout for unauthorized responses
-      if (this.emitEvents() && error.response?.status === 401) {
+      if (this.canEmit(error.config) && error.response?.status === 401) {
         window.dispatchEvent(new Event('unauthorized'));
       }
 

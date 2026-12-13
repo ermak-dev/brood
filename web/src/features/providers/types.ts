@@ -30,43 +30,31 @@ export type ProviderSortBy = (typeof PROVIDER_SORT_BY_VALUES)[number];
 export const SORT_DIR_VALUES = ['asc', 'desc'] as const;
 export type SortDir = (typeof SORT_DIR_VALUES)[number];
 
-export type ProviderResourceSelector =
-  | { brand: 'gemini'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'interactions'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'codex'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'meta'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'xai'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'claude'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'vertex'; apiKey: string; baseUrl?: string; index: number }
-  | { brand: 'openaiCompatibility'; name: string; index: number }
-  | {
-      brand: 'apikeyFun';
-      openaiIndices: number[];
-      claudeIndices: number[];
-      codexIndices: number[];
-      geminiIndices: number[];
-    }
-  | {
-      brand: 'fennoAI';
-      openaiIndices: number[];
-      claudeIndices: number[];
-      codexIndices: number[];
-      geminiIndices: number[];
-    }
-  | {
-      brand: 'qiniuCloud';
-      openaiIndices: number[];
-      claudeIndices: number[];
-      codexIndices: number[];
-      geminiIndices: number[];
-    }
-  | {
-      brand: 'kimi';
-      openaiIndices: number[];
-      claudeIndices: number[];
-      codexIndices: number[];
-      geminiIndices: number[];
-    };
+export type KeyBrand = Exclude<ProviderBrand, SponsorProviderBrand | 'openaiCompatibility'>;
+
+type KeyResource = {
+  brand: KeyBrand;
+  selector: { brand: KeyBrand; apiKey: string; baseUrl?: string; index: number };
+  raw: ProviderKeyConfig | GeminiKeyConfig;
+};
+
+type CompatibleResource = {
+  brand: 'openaiCompatibility';
+  selector: { brand: 'openaiCompatibility'; name: string; index: number };
+  raw: OpenAIProviderConfig;
+};
+
+type SponsorResource = {
+  brand: SponsorProviderBrand;
+  selector: {
+    brand: SponsorProviderBrand;
+    openaiIndices: number[];
+    claudeIndices: number[];
+    codexIndices: number[];
+    geminiIndices: number[];
+  };
+  raw: SponsorProviderRaw;
+};
 
 export interface ProviderResourceFlags {
   cloakEnabled?: boolean;
@@ -75,10 +63,9 @@ export interface ProviderResourceFlags {
   protocols?: string[];
 }
 
-export interface ProviderResource {
+export type ProviderResource = (KeyResource | CompatibleResource | SponsorResource) & {
   /** 稳定 id,用作 React key 与选中态判断 */
   id: string;
-  brand: ProviderBrand;
   /** 在原数组中的下标 */
   originalIndex: number;
   /** 表格 key 列显示名(OpenAI=name,其余=null) */
@@ -106,11 +93,7 @@ export interface ProviderResource {
   disabled: boolean;
   /** 额外能力旗标 */
   flags: ProviderResourceFlags;
-  /** 删除/更新使用的 selector */
-  selector: ProviderResourceSelector;
-  /** 原始 raw config,Sheet 表单初始化用 */
-  raw: unknown;
-}
+};
 
 export interface ProviderGroup {
   id: ProviderBrand;

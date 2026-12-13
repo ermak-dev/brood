@@ -28,7 +28,7 @@ import {
 import type {
   ProviderBrand,
   ProviderResource,
-  ProviderResourceSelector,
+  KeyBrand,
   SponsorProviderBrand,
   SponsorProviderRaw,
 } from './types';
@@ -59,28 +59,27 @@ const truncateForId = (value: string | undefined | null): string => {
 };
 
 function providerKeyToResource(
-  brand: 'gemini' | 'interactions' | 'codex' | 'meta' | 'xai' | 'claude' | 'vertex',
-  config: GeminiKeyConfig | ProviderKeyConfig,
+  brand: KeyBrand,
+  config: ProviderKeyConfig,
   index: number
 ): ProviderResource {
   const apiKey = config.apiKey ?? '';
   const disabled = hasDisableAllModelsRule(config.excludedModels);
   const flags: ProviderResource['flags'] = {};
   if (brand === 'codex' || brand === 'xai') {
-    flags.websockets = (config as ProviderKeyConfig).websockets === true;
+    flags.websockets = config.websockets === true;
   }
   if (brand === 'claude') {
-    const claudeConfig = config as ProviderKeyConfig;
-    flags.cloakEnabled = Boolean(claudeConfig.cloak?.mode?.trim());
-    flags.claudeCodeCliProfile = claudeConfig.fingerprintProfile === 'claude-code-cli';
+    flags.cloakEnabled = Boolean(config.cloak?.mode?.trim());
+    flags.claudeCodeCliProfile = config.fingerprintProfile === 'claude-code-cli';
   }
 
-  const selector: ProviderResourceSelector = {
+  const selector = {
     brand,
     apiKey,
     baseUrl: config.baseUrl,
     index,
-  } as ProviderResourceSelector;
+  };
 
   return {
     id: buildId(brand, index, truncateForId(apiKey)),
@@ -306,7 +305,7 @@ function sponsorRawToResource(
       claudeIndices: raw.claude.map((item) => item.index),
       codexIndices: raw.codex.map((item) => item.index),
       geminiIndices: raw.gemini.map((item) => item.index),
-    } as ProviderResourceSelector,
+    },
     raw,
   };
 }

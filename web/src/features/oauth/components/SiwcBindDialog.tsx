@@ -67,7 +67,7 @@ export function SiwcBindDialog({ open, onClose, onViewAuthFiles }: SiwcBindDialo
       return (
         current.isAuthenticated === connection.isAuthenticated &&
         current.apiBase === connection.apiBase &&
-        current.managementKey === connection.managementKey
+        current.sessionRevision === connection.sessionRevision
       );
     };
     const unsubscribe = useAuthStore.subscribe(() => {

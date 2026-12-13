@@ -25,10 +25,9 @@ import {
   getProviderUsageKey,
   type ProviderRecentUsageMap,
 } from '@/components/providers/utils';
-import type { OpenAIProviderConfig } from '@/types';
 import type { StatusBarData } from '@/utils/recentRequests';
 import type { ProviderResource } from '../types';
-import { isMultiProtocolSponsorBrand } from '../sponsorDefinitions';
+import { isSponsorResource } from '../sponsorDefinitions';
 import styles from './ProviderResourceTable.module.scss';
 import statusBarStyles from './providerStatusBar.module.scss';
 
@@ -45,15 +44,12 @@ interface ProviderResourceTableProps {
 
 const columnWidths = ['180px', '220px', '72px', '138px', '174px', '176px'];
 
-const isSponsorResource = (resource: ProviderResource): boolean =>
-  isMultiProtocolSponsorBrand(resource.brand);
-
 const resolveStatusBarData = (
   resource: ProviderResource,
   usageByProvider: ProviderRecentUsageMap
 ): StatusBarData => {
   if (resource.brand === 'openaiCompatibility') {
-    return getOpenAIProviderRecentStatusData(resource.raw as OpenAIProviderConfig, usageByProvider);
+    return getOpenAIProviderRecentStatusData(resource.raw, usageByProvider);
   }
   return getProviderRecentStatusData(
     usageByProvider,
@@ -68,7 +64,7 @@ const resolveTotalStats = (
   usageByProvider: ProviderRecentUsageMap
 ): { success: number; failure: number } => {
   if (resource.brand === 'openaiCompatibility') {
-    return getOpenAIProviderTotalStats(resource.raw as OpenAIProviderConfig, usageByProvider);
+    return getOpenAIProviderTotalStats(resource.raw, usageByProvider);
   }
   return getProviderTotalStats(
     usageByProvider,

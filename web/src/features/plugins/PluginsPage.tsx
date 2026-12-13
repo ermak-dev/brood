@@ -66,7 +66,7 @@ export function PluginsPage() {
   const navigate = useNavigate();
   const connectionStatus = useAuthStore((state) => state.connectionStatus);
   const apiBase = useAuthStore((state) => state.apiBase);
-  const managementKey = useAuthStore((state) => state.managementKey);
+  const sessionRevision = useAuthStore((state) => state.sessionRevision);
   const clearConfigCache = useConfigStore((state) => state.clearCache);
   const showNotification = useNotificationStore((state) => state.showNotification);
   const showConfirmation = useNotificationStore((state) => state.showConfirmation);
@@ -74,7 +74,7 @@ export function PluginsPage() {
   const [data, setData] = useState<PluginListResponse | null>(null);
   const [storeLogos, setStoreLogos] = useState<{
     apiBase: string;
-    managementKey: string;
+    sessionRevision: number;
     entries: PluginStoreEntry[];
   } | null>(null);
   const [filter, setFilter] = useState('');
@@ -141,7 +141,7 @@ export function PluginsPage() {
     void pluginStoreApi.list().then(
       (response) => {
         if (!cancelled) {
-          setStoreLogos({ apiBase, managementKey, entries: response.plugins });
+          setStoreLogos({ apiBase, sessionRevision, entries: response.plugins });
         }
       },
       () => {
@@ -151,10 +151,10 @@ export function PluginsPage() {
     return () => {
       cancelled = true;
     };
-  }, [connected, apiBase, managementKey, data]);
+  }, [connected, apiBase, sessionRevision, data]);
 
   const logoEntries =
-    connected && storeLogos?.apiBase === apiBase && storeLogos.managementKey === managementKey
+    connected && storeLogos?.apiBase === apiBase && storeLogos.sessionRevision === sessionRevision
       ? storeLogos.entries
       : [];
 
@@ -548,14 +548,16 @@ export function PluginsPage() {
 
       {/* ── Toolbar ── */}
       <div className={styles.toolbar}>
-        <Input
-          type="search"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder={t('plugin_management.search_placeholder')}
-          aria-label={t('plugin_management.search_label')}
-          rightElement={<IconSearch size={16} />}
-        />
+        {filter || data?.plugins?.length ? (
+          <Input
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder={t('plugin_management.search_placeholder')}
+            aria-label={t('plugin_management.search_label')}
+            rightElement={<IconSearch size={16} />}
+          />
+        ) : null}
         <Button
           variant="secondary"
           size="sm"
@@ -589,12 +591,6 @@ export function PluginsPage() {
         <EmptyState
           title={t('plugin_management.no_plugins')}
           description={t('plugin_management.no_plugins_desc')}
-          action={
-            <Button variant="secondary" size="sm" onClick={loadPlugins} disabled={!connected}>
-              <IconRefreshCw size={16} />
-              {t('plugin_management.refresh')}
-            </Button>
-          }
         />
       ) : (
         <div className={styles.pluginList}>

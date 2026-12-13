@@ -23,6 +23,7 @@ import { isSponsorPartialMutationError } from '../../sponsorMutationRecovery';
 import {
   discoveryBrandForSponsorProtocol,
   getSponsorAggregationConflict,
+  isSponsorResource,
   getSponsorProviderDefinition,
   sponsorProtocolI18nKey,
   sponsorProtocolModelI18nKey,
@@ -123,8 +124,7 @@ const getSponsorRaw = (
   resource: ProviderResource | null,
   brand: SponsorProviderBrand
 ): SponsorProviderRaw | null => {
-  if (!resource || resource.brand !== brand) return null;
-  return resource.raw as SponsorProviderRaw;
+  return resource && isSponsorResource(resource) && resource.brand === brand ? resource.raw : null;
 };
 
 const protocolUrlForEntry = (

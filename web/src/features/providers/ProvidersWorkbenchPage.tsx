@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuthStore, useNotificationStore } from '@/stores';
@@ -11,7 +12,6 @@ import {
   getProviderUsageKey,
   type ProviderRecentUsageMap,
 } from '@/components/providers/utils';
-import type { OpenAIProviderConfig } from '@/types';
 import { ProviderHeaderCard } from './components/ProviderHeaderCard';
 import { ProviderCategoryList } from './components/ProviderCategoryList';
 import { ProviderResourcePanel } from './components/ProviderResourcePanel';
@@ -80,8 +80,7 @@ const getResourceRecentSuccess = (
     return 0;
   }
   if (resource.brand === 'openaiCompatibility') {
-    return getOpenAIProviderRecentWindowStats(resource.raw as OpenAIProviderConfig, usageByProvider)
-      .success;
+    return getOpenAIProviderRecentWindowStats(resource.raw, usageByProvider).success;
   }
   return getProviderRecentWindowStats(
     usageByProvider,
@@ -93,6 +92,7 @@ const getResourceRecentSuccess = (
 
 export function ProvidersWorkbenchPage() {
   const { t, i18n } = useTranslation();
+  const wide = useMediaQuery('(min-width: 1280px)');
   const connectionStatus = useAuthStore((s) => s.connectionStatus);
   const { showNotification, showConfirmation } = useNotificationStore();
 
@@ -379,6 +379,28 @@ export function ProvidersWorkbenchPage() {
     );
   }
 
+  const categories = (
+    <ProviderCategoryList
+      compact={!wide}
+      groups={groups}
+      activeBrand={activeGroup.id}
+      onSelect={(brand) => {
+        const isSwitching = sheetState.open && sheetState.brand !== brand;
+        const proceed =
+          isSwitching && sheetRef.current
+            ? sheetRef.current.confirmDiscardIfDirty()
+            : Promise.resolve(true);
+        void proceed.then((ok) => {
+          if (!ok) return;
+          setActiveBrand(brand);
+          if (isSwitching) {
+            closeSheet();
+          }
+        });
+      }}
+    />
+  );
+
   return (
     <div className={styles.page}>
       <ProviderHeaderCard
@@ -395,26 +417,10 @@ export function ProvidersWorkbenchPage() {
       {errorBanner}
 
       <div className={styles.layout}>
-        <ProviderCategoryList
-          groups={groups}
-          activeBrand={activeGroup.id}
-          onSelect={(brand) => {
-            const isSwitching = sheetState.open && sheetState.brand !== brand;
-            const proceed =
-              isSwitching && sheetRef.current
-                ? sheetRef.current.confirmDiscardIfDirty()
-                : Promise.resolve(true);
-            void proceed.then((ok) => {
-              if (!ok) return;
-              setActiveBrand(brand);
-              if (isSwitching) {
-                closeSheet();
-              }
-            });
-          }}
-        />
+        {wide && categories}
         <ProviderResourcePanel
           group={activeGroup}
+          picker={!wide && categories}
           filter={filter}
           onFilterChange={(value) => updateActiveFilterState({ filter: value })}
           filteredResources={visibleResources}
@@ -426,7 +432,6 @@ export function ProvidersWorkbenchPage() {
           onEdit={openEdit}
           onDelete={handleDelete}
           onToggleDisabled={handleToggleDisabled}
-          onCreate={openCreate}
         />
       </div>
 

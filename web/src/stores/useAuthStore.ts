@@ -15,7 +15,6 @@ interface AuthStoreState extends AuthState {
   connectionStatus: ConnectionStatus;
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => void;
-  checkAuth: () => Promise<boolean>;
   restoreSession: () => Promise<boolean>;
   updateServerVersion: (version: string | null, buildDate?: string | null) => void;
   updateServerPluginSupport: (supportsPlugin: boolean) => void;
@@ -31,7 +30,7 @@ function clearCaches(): void {
 }
 
 function disconnect(): void {
-  apiClient.setConfig({ apiBase: '', managementKey: '' });
+  const sessionRevision = apiClient.startSession('');
   clearCaches();
   // Черновики редакторов принадлежат сессии пользователя, как и кэши.
   unsavedDrafts.clear();
@@ -40,7 +39,7 @@ function disconnect(): void {
     username: '',
     isSuperuser: false,
     apiBase: '',
-    managementKey: '',
+    sessionRevision,
     serverVersion: null,
     serverBuildDate: null,
     supportsPlugin: false,
@@ -51,29 +50,35 @@ function disconnect(): void {
 function connect(session: broodSession.BroodSession): void {
   const apiBase = detectApiBaseFromLocation();
   const previous = useAuthStore.getState();
-  if (previous.username !== session.username || previous.isSuperuser !== session.isSuperuser) {
+  let sessionRevision = previous.sessionRevision;
+  if (
+    !previous.isAuthenticated ||
+    previous.apiBase !== apiBase ||
+    previous.username !== session.username ||
+    previous.isSuperuser !== session.isSuperuser
+  ) {
+    sessionRevision = apiClient.startSession(apiBase);
+    if (previous.isAuthenticated) unsavedDrafts.clear();
     clearCaches();
   }
-  apiClient.setConfig({ apiBase, managementKey: '' });
   useAuthStore.setState({
     isAuthenticated: true,
     username: session.username,
     isSuperuser: session.isSuperuser,
     apiBase,
-    managementKey: '',
+    sessionRevision,
     connectionStatus: 'connected',
   });
 }
 
 export const useAuthStore = create<AuthStoreState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       isAuthenticated: false,
       username: '',
       isSuperuser: false,
       apiBase: '',
-      managementKey: '',
-      rememberPassword: false,
+      sessionRevision: 0,
       serverVersion: null,
       serverBuildDate: null,
       supportsPlugin: false,
@@ -120,7 +125,6 @@ export const useAuthStore = create<AuthStoreState>()(
         disconnect();
       },
 
-      checkAuth: () => get().restoreSession(),
       updateServerVersion: (version, buildDate) =>
         set({
           serverVersion: version || null,
@@ -132,8 +136,16 @@ export const useAuthStore = create<AuthStoreState>()(
       name: STORAGE_KEY_AUTH,
       storage: createJSONStorage(() => ({
         getItem: (name) => {
-          const data = obfuscatedStorage.getItem<AuthStoreState>(name);
-          return data ? JSON.stringify(data) : null;
+          const data = obfuscatedStorage.getItem<{
+            state?: Partial<AuthStoreState>;
+            version?: number;
+          }>(name);
+          if (!data) return null;
+          const { apiBase, serverVersion, serverBuildDate } = data.state ?? {};
+          return JSON.stringify({
+            version: data.version,
+            state: { apiBase, serverVersion, serverBuildDate },
+          });
         },
         setItem: (name, value) => obfuscatedStorage.setItem(name, JSON.parse(value)),
         removeItem: (name) => obfuscatedStorage.removeItem(name),
