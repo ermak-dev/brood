@@ -152,15 +152,16 @@ func (m *provider) askAgentWork(ctx context.Context, a store.Agent) agentWork {
 	return workVerdict(status)
 }
 
-// agentWorks reports the work of the running agents among actors, by UID;
+// agentWorks reports the work of the running agents among rows, by UID;
 // the others have no entry. fresh asks every agent again instead of reading
 // a recent answer. An agent without a saved model shows the model of its role.
-func (m *provider) agentWorks(ctx context.Context, actors []store.Agent, fresh bool) map[string]agentWork {
+func (m *provider) agentWorks(ctx context.Context, rows []store.AgentListRow, fresh bool) map[string]agentWork {
 	works := map[string]agentWork{}
 	var mu sync.Mutex
 	var pending sync.WaitGroup
 	slots := make(chan struct{}, agentWorkParallel)
-	for _, a := range actors {
+	for _, row := range rows {
+		a := row.Agent
 		if a.Phase != "running" {
 			continue
 		}
@@ -172,16 +173,25 @@ func (m *provider) agentWorks(ctx context.Context, actors []store.Agent, fresh b
 				continue
 			}
 		}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			pending.Wait()
+			return works
+		}
 		pending.Add(1)
 		go func() {
 			defer pending.Done()
-			slots <- struct{}{}
 			defer func() { <-slots }()
+			if ctx.Err() != nil {
+				return
+			}
 			work := m.askAgentWork(ctx, a)
+			if ctx.Err() != nil {
+				return
+			}
 			if work.Model == "" {
-				if role, err := m.server.store.GetAgentRole(ctx, a.Role); err == nil {
-					work.Model = role.Model
-				}
+				work.Model = row.RoleModel
 			}
 			m.works.put(a, work)
 			mu.Lock()

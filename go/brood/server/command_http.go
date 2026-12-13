@@ -89,7 +89,7 @@ func (s *Server) executeOperatorCommand(ctx context.Context, userID, swarmID, ca
 // data: an agent reads the text, a client the data. state is the phase of the
 // container; a running agent also carries its work, asked from it right now.
 func (s *Server) agentRoster(ctx context.Context, swarmID, self string) (command.Result, error) {
-	agents, err := s.store.ListAgents(ctx, swarmID)
+	agents, err := s.store.AgentListRows(ctx, []string{swarmID})
 	if err != nil {
 		return command.Result{}, errors.New("the list of agents is unavailable; nothing changed, retry")
 	}
@@ -106,13 +106,11 @@ func (s *Server) agentRoster(ctx context.Context, swarmID, self string) (command
 	}{Self: self, Agents: []agent{}}
 	works := s.provider.agentWorks(ctx, agents, true)
 	for _, a := range agents {
-		if a.Phase != "deleted" {
-			row := agent{Name: a.Name, Role: s.agentRoleName(ctx, a.Role), State: a.Phase, Generation: a.Incarnation}
-			if work, ok := works[a.UID]; ok {
-				row.agentWork = &work
-			}
-			roster.Agents = append(roster.Agents, row)
+		row := agent{Name: a.Name, Role: a.RoleName, State: a.Phase, Generation: a.Incarnation}
+		if work, ok := works[a.UID]; ok {
+			row.agentWork = &work
 		}
+		roster.Agents = append(roster.Agents, row)
 	}
 	data, err := json.Marshal(roster)
 	if err != nil || len(data) > relay.MaxMessageBytes {

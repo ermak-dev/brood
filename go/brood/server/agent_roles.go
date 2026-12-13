@@ -189,11 +189,11 @@ func (m *provider) authorizeGuestPermission(ctx context.Context, from store.Agen
 }
 
 func (s *Server) agentRoleName(ctx context.Context, roleID string) string {
-	role, err := s.store.GetAgentRole(ctx, roleID)
+	name, err := s.store.AgentRoleName(ctx, roleID)
 	if err != nil {
 		return "Unavailable"
 	}
-	return role.Name
+	return name
 }
 
 func (m *provider) guestToolList(ctx context.Context, from store.Agent) relay.SwarmResponse {

@@ -45,6 +45,20 @@ func (s *Server) visibleSwarms(ctx context.Context, user store.User) ([]app.Swar
 	return out, names, nil
 }
 
+func swarmIDs(swarms []app.Swarm) []string {
+	ids := make([]string, len(swarms))
+	for i, sw := range swarms {
+		ids[i] = sw.ID
+	}
+	return ids
+}
+
+func summarizedSwarm(sw app.Swarm, summary store.SwarmSummary) swarmJSON {
+	row := toSwarmJSON(sw, summary.OwnerUsername)
+	row.SSHPublicKey = summary.PublicKey
+	return row
+}
+
 // handleSwarmList — GET /api/swarms.
 func (s *Server) handleSwarmList(w http.ResponseWriter, r *http.Request) {
 	user, ok := currentUser(w, r)
@@ -56,31 +70,18 @@ func (s *Server) handleSwarmList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, r, err)
 		return
 	}
-	ids := make([]string, 0, len(swarms))
-	for _, sw := range swarms {
-		ids = append(ids, sw.ID)
-	}
-	summaries, err := s.store.SwarmSummaries(r.Context(), ids)
+	summaries, err := s.store.SwarmSummaries(r.Context(), swarmIDs(swarms))
 	if err != nil {
 		apiError(w, r, err)
 		return
 	}
-	owners := map[string]string{}
 	out := make([]swarmListJSON, 0, len(swarms))
 	for _, sw := range swarms {
-		username, known := owners[sw.OwnerID]
-		if !known {
-			if owner, err := s.store.GetUser(r.Context(), sw.OwnerID); err == nil {
-				username = owner.Username
-			}
-			owners[sw.OwnerID] = username
+		summary, ok := summaries[sw.ID]
+		if !ok {
+			continue
 		}
-		row, err := s.swarmWithPublicKey(r.Context(), sw, username)
-		if err != nil {
-			apiError(w, r, err)
-			return
-		}
-		out = append(out, swarmListJSON{swarmJSON: row, ProjectName: projects[sw.ProjectID], AgentCount: summaries[sw.ID].AgentCount})
+		out = append(out, swarmListJSON{swarmJSON: summarizedSwarm(sw, summary), ProjectName: projects[sw.ProjectID], AgentCount: summary.AgentCount})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -96,14 +97,10 @@ func (s *Server) handleAgentList(w http.ResponseWriter, r *http.Request) {
 		apiError(w, r, err)
 		return
 	}
-	agents := []agentJSON{}
-	for _, sw := range swarms {
-		rows, err := s.agentsJSON(r.Context(), sw, projects[sw.ProjectID])
-		if err != nil {
-			apiError(w, r, err)
-			return
-		}
-		agents = append(agents, rows...)
+	agents, err := s.agentsJSON(r.Context(), swarms, projects)
+	if err != nil {
+		apiError(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, agents)
 }
