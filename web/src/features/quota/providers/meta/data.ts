@@ -31,7 +31,7 @@ export const META_CONFIG: QuotaProviderData<MetaQuotaState, MetaQuotaData> = {
     }
   },
   storeSelector: (state) => state.metaQuota,
-  storeSetter: 'setMetaQuota',
+  storeSetter: (state) => state.setMetaQuota,
   buildLoadingState: () => ({ status: 'loading' }),
   buildSuccessState: (data) => ({ status: 'success', data }),
   buildErrorState: (error, errorStatus) => ({

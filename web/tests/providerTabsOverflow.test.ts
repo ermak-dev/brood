@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
-const tabsStyles = readFileSync(
+const shared = readFileSync('src/styles/_tabs.scss', 'utf8');
+const provider = readFileSync(
   'src/features/authFiles/components/ProviderTabs.module.scss',
   'utf8'
 );
+const tabsStyles = provider + shared;
 const quotaStyles = readFileSync('src/features/quota/QuotaPage.module.scss', 'utf8');
 
 describe('provider filter overflow', () => {
   test('constrains the strip and preserves native horizontal scrolling', () => {
+    expect(provider).toContain("@use '../../../styles/tabs';");
     expect(tabsStyles).toMatch(/\.tabs\s*\{[^}]*min-width: 0;/);
     expect(tabsStyles).toMatch(/\.tabs\s*\{[^}]*max-width: 100%;/);
     expect(tabsStyles).toMatch(/\.tabs\s*\{[^}]*overflow-x: auto;/);

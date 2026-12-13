@@ -152,7 +152,7 @@ export const PLUGIN_CONFIG: QuotaProviderData<PluginQuotaState, PluginQuotaData>
   filterFn: (file) => isPluginQuotaFile(file) && !isDisabledAuthFile(file),
   fetchQuota: fetchPluginQuota,
   storeSelector: (state) => state.pluginQuota,
-  storeSetter: 'setPluginQuota',
+  storeSetter: (state) => state.setPluginQuota,
   buildLoadingState: () => ({ status: 'loading', groups: [], subscription: null, summary: [] }),
   buildSuccessState: (data) => ({ status: 'success', ...data }),
   buildErrorState: (error, errorStatus) => ({

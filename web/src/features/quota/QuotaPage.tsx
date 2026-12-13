@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
 import { glmQuotaId, listGlmQuota } from '@/services/brood/glmQuota';
 import { authFilesApi } from '@/services/api';
 import { Button } from '@/components/ui/Button';
@@ -148,37 +149,17 @@ export function QuotaPage() {
   /* ---------- 额度缓存 ----------
    * 排在归类/排序之前：「最快恢复优先」要读它算排序键。 */
 
-  const antigravityQuota = useQuotaStore((state) => state.antigravityQuota);
-  const claudeQuota = useQuotaStore((state) => state.claudeQuota);
-  const codexQuota = useQuotaStore((state) => state.codexQuota);
-  const devinQuota = useQuotaStore((state) => state.devinQuota);
-  const kimiQuota = useQuotaStore((state) => state.kimiQuota);
-  const metaQuota = useQuotaStore((state) => state.metaQuota);
-  const pluginQuota = useQuotaStore((state) => state.pluginQuota);
-  const xaiQuota = useQuotaStore((state) => state.xaiQuota);
-
-  const quotaByType = useMemo<Record<QuotaProviderType, Record<string, QuotaCardState>>>(
-    () =>
-      ({
-        antigravity: antigravityQuota,
-        claude: claudeQuota,
-        codex: codexQuota,
-        devin: devinQuota,
-        kimi: kimiQuota,
-        meta: metaQuota,
-        plugin: pluginQuota,
-        xai: xaiQuota,
-      }) as unknown as Record<QuotaProviderType, Record<string, QuotaCardState>>,
-    [
-      antigravityQuota,
-      claudeQuota,
-      codexQuota,
-      devinQuota,
-      kimiQuota,
-      metaQuota,
-      pluginQuota,
-      xaiQuota,
-    ]
+  const quotaByType = useQuotaStore(
+    useShallow((state) => ({
+      antigravity: state.antigravityQuota,
+      claude: state.claudeQuota,
+      codex: state.codexQuota,
+      devin: state.devinQuota,
+      kimi: state.kimiQuota,
+      meta: state.metaQuota,
+      plugin: state.pluginQuota,
+      xai: state.xaiQuota,
+    }))
   );
 
   const getQuota = useCallback(

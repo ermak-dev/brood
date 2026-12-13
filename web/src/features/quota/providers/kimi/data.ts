@@ -66,7 +66,7 @@ export const KIMI_CONFIG: QuotaProviderData<KimiQuotaState, KimiQuotaRow[]> = {
   filterFn: (file) => isKimiFile(file) && !isDisabledAuthFile(file),
   fetchQuota: fetchKimiQuota,
   storeSelector: (state) => state.kimiQuota,
-  storeSetter: 'setKimiQuota',
+  storeSetter: (state) => state.setKimiQuota,
   buildLoadingState: () => ({ status: 'loading', rows: [] }),
   buildSuccessState: (rows) => ({ status: 'success', rows }),
   buildErrorState: (message, status) => ({

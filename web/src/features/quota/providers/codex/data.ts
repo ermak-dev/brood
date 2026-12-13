@@ -547,7 +547,7 @@ export const CODEX_CONFIG: QuotaProviderData<CodexQuotaState, CodexQuotaData> = 
   resetQuota: resetCodexQuota,
   canResetQuota: (quota) => (quota.rateLimitResetCreditsAvailableCount ?? 0) > 0,
   storeSelector: (state) => state.codexQuota,
-  storeSetter: 'setCodexQuota',
+  storeSetter: (state) => state.setCodexQuota,
   buildLoadingState: () => ({
     status: 'loading',
     windows: [],

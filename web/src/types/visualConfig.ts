@@ -84,17 +84,13 @@ export type PayloadModelEntry = {
   notExist?: string[];
 };
 
-export type PayloadRule = {
+export type PayloadRule<P = PayloadParamEntry> = {
   id: string;
   models: PayloadModelEntry[];
-  params: PayloadParamEntry[];
+  params: P[];
 };
 
-export type PayloadFilterRule = {
-  id: string;
-  models: PayloadModelEntry[];
-  params: string[];
-};
+export type PayloadFilterRule = PayloadRule<string>;
 
 export interface StreamingConfig {
   keepaliveSeconds: string;

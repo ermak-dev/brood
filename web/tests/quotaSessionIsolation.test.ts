@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { QUOTA_ADAPTERS } from '../src/features/quota/providers';
 import { invalidateAuthFileDerivedCaches } from '../src/features/authFiles/cacheInvalidation';
 import {
   captureQuotaCacheGeneration,
@@ -9,6 +10,29 @@ import {
 describe('quota cache session isolation', () => {
   beforeEach(() => {
     useQuotaStore.getState().clearQuotaCache();
+  });
+
+  test('each adapter reads and updates only its own cache across invalidations', () => {
+    for (const adapter of Object.values(QUOTA_ADAPTERS)) {
+      const before = useQuotaStore.getState();
+      const loading = adapter.buildLoadingState();
+      const setQuota = adapter.storeSetter(before);
+      setQuota((prev) => ({ ...prev, target: loading, other: loading }));
+      const after = useQuotaStore.getState();
+      const key = `${adapter.type}Quota` as const;
+      expect(adapter.storeSelector(after)).toBe(after[key]);
+      expect(after[key].target).toBe(loading);
+      expect(after).toEqual({ ...before, [key]: { target: loading, other: loading } });
+    }
+
+    useQuotaStore.getState().clearQuotaCache(['target']);
+    for (const adapter of Object.values(QUOTA_ADAPTERS)) {
+      expect(Object.keys(adapter.storeSelector(useQuotaStore.getState()))).toEqual(['other']);
+    }
+    useQuotaStore.getState().clearQuotaCache();
+    for (const adapter of Object.values(QUOTA_ADAPTERS)) {
+      expect(adapter.storeSelector(useQuotaStore.getState())).toEqual({});
+    }
   });
 
   test('prevents an earlier connection from committing after the cache is cleared', () => {

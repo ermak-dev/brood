@@ -1,4 +1,3 @@
-import { makeClientId } from '@/types/visualConfig';
 // 区块编辑器共享的纯工具（载荷/规则部分从旧 VisualConfigEditorBlocks 原样迁出，
 // 独立成文件以规避组件文件导出非组件的 react-refresh 限制）。
 
@@ -57,33 +56,4 @@ export function segmentFillDelayMs(
   const filled = index < segments;
   if (!filled || index < previousSegments) return 0;
   return (index - Math.max(previousSegments, 0)) * SEGMENT_STAGGER_MS;
-}
-
-export function payloadModelActions(
-  rules: Array<{ models: PayloadModelEntry[] }>,
-  updateRule: (index: number, patch: { models: PayloadModelEntry[] }) => void
-) {
-  const addModel = (ruleIndex: number) => {
-    const rule = rules[ruleIndex];
-    const nextModel: PayloadModelEntry = { id: makeClientId(), name: '', protocol: undefined };
-    updateRule(ruleIndex, { models: [...rule.models, nextModel] });
-  };
-
-  const removeModel = (ruleIndex: number, modelIndex: number) => {
-    const rule = rules[ruleIndex];
-    updateRule(ruleIndex, { models: rule.models.filter((_, i) => i !== modelIndex) });
-  };
-
-  const updateModel = (
-    ruleIndex: number,
-    modelIndex: number,
-    patch: Partial<PayloadModelEntry>
-  ) => {
-    const rule = rules[ruleIndex];
-    updateRule(ruleIndex, {
-      models: rule.models.map((m, i) => (i === modelIndex ? { ...m, ...patch } : m)),
-    });
-  };
-
-  return { addModel, removeModel, updateModel };
 }

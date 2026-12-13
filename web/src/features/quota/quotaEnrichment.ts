@@ -6,7 +6,7 @@ import {
   useQuotaStore,
 } from '@/stores/useQuotaStore';
 import { getQuotaCacheKey } from '@/utils/quota/identity';
-import type { QuotaAdapter, QuotaCardState, QuotaMapUpdater } from './providers';
+import type { QuotaAdapter, QuotaCardState } from './providers';
 
 /** Optional metadata must neither delay quota rendering nor replace a newer result. */
 export async function enrichQuotaInBackground(
@@ -26,7 +26,7 @@ export async function enrichQuotaInBackground(
     const enriched = await adapter.enrichQuota(file, data, t);
     if (enriched === data) return;
     commitIfQuotaCacheCurrent(generation, () => {
-      const setQuota = useQuotaStore.getState()[adapter.storeSetter] as QuotaMapUpdater;
+      const setQuota = adapter.storeSetter(useQuotaStore.getState());
       setQuota((prev) => {
         if (prev[cacheKey] !== expectedState) return prev;
         return { ...prev, [cacheKey]: adapter.buildSuccessState(enriched) };
