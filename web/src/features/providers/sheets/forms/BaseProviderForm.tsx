@@ -1,13 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  IconDownload,
-  IconEye,
-  IconEyeOff,
-  IconLoader2,
-  IconPlus,
-  IconX,
-} from '@/components/ui/icons';
+import { IconLoader2, IconPlus, IconX } from '@/components/ui/icons';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { Select } from '@/components/ui/Select';
 import {
@@ -20,24 +13,21 @@ import {
 import { hasDisableAllModelsRule } from '@/components/providers/utils';
 import type { ProviderKeyConfig } from '@/types';
 import { isSponsorResource } from '../../sponsorDefinitions';
-import type { ModelInfo } from '@/utils/models';
 import { PROVIDER_DESCRIPTORS } from '../../descriptors';
-import { mergeDiscoveredModels } from '../../modelEntries';
 import type {
   ApiKeyEntryInput,
-  ModelEntryInput,
   ProviderBrand,
   ProviderEntryFormInput,
   ProviderResource,
 } from '../../types';
 import { useConnectivityTest, type ConnectivityErrorMessages } from './useConnectivityTest';
 import { useModelDiscovery } from './useModelDiscovery';
-import { ModelDiscoveryPanel } from './ModelDiscoveryPanel';
 import { ConnectivityStatusIcon } from './ConnectivityStatusIcon';
 import { ApiKeyEntriesEditor } from './ApiKeyEntriesEditor';
-import { ModelEntriesEditor } from './ModelEntriesEditor';
+import { emptyModel, validateWeights } from './providerFormDraft';
+import { ProviderModelSection } from './ProviderModelSection';
 import styles from './sharedForm.module.scss';
-import { MAX_CREDENTIAL_WEIGHT } from '@/utils/credentialWeight';
+import { ApiKeyField, WeightField } from './ProviderCredentialFields';
 import { readRuntimePolicy, validateRuntimePolicy } from '../../runtimePolicy';
 import { readModelOptions, validateModelOptions } from '../../modelOptions';
 import { RuntimePolicyEditor } from './RuntimePolicyEditor';
@@ -58,7 +48,6 @@ interface BaseProviderFormProps {
 }
 
 const emptyHeader = () => ({ key: '', value: '' });
-const emptyModel = (): ModelEntryInput => ({ name: '', alias: '' });
 const emptyApiKeyEntry = (): ApiKeyEntryInput => ({
   apiKey: '',
   proxyUrl: '',
@@ -284,16 +273,6 @@ export function BaseProviderForm({
     fallbackApiKey,
     authIndex: fallbackAuthIndex,
   });
-  const [discoveryOpen, setDiscoveryOpen] = useState(false);
-
-  const existingModelNames = useMemo(() => {
-    const set = new Set<string>();
-    form.models.forEach((m) => {
-      const name = (m.name ?? '').trim();
-      if (name) set.add(name);
-    });
-    return set;
-  }, [form.models]);
 
   const testModelOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -319,22 +298,6 @@ export function BaseProviderForm({
     }
     return opts;
   }, [form.models, form.testModel, t]);
-
-  const openDiscovery = () => {
-    setDiscoveryOpen(true);
-    if (!discovery.loading && !discovery.hasFetched) {
-      void discovery.fetch();
-    }
-  };
-
-  const closeDiscovery = () => {
-    setDiscoveryOpen(false);
-  };
-
-  const applyDiscoveredModels = (incoming: ModelInfo[]) => {
-    if (!incoming.length) return;
-    setForm((prev) => ({ ...prev, models: mergeDiscoveredModels(prev.models, incoming) }));
-  };
 
   const updateField = <K extends keyof ProviderEntryFormInput>(
     key: K,
@@ -380,19 +343,11 @@ export function BaseProviderForm({
     if (descriptor.baseUrlRequired && !form.baseUrl.trim()) {
       return t('providersPage.form.validation.baseUrlRequired');
     }
-    const weights = [
-      ...(brand === 'openaiCompatibility'
+    const weights =
+      brand === 'openaiCompatibility'
         ? (form.apiKeyEntries ?? []).map((entry) => entry.weight)
-        : []),
-      ...(brand !== 'openaiCompatibility' ? [form.weight] : []),
-    ];
-    if (weights.some((weight) => weight !== undefined && !Number.isSafeInteger(weight))) {
-      return t('providersPage.form.validation.weightInteger');
-    }
-    if (weights.some((weight) => weight !== undefined && weight > MAX_CREDENTIAL_WEIGHT)) {
-      return t('providersPage.form.validation.weightMax', { max: MAX_CREDENTIAL_WEIGHT });
-    }
-    return null;
+        : [form.weight];
+    return validateWeights(weights, t);
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -415,10 +370,6 @@ export function BaseProviderForm({
   const headersList = useMemo(
     () => (form.headers.length ? form.headers : [emptyHeader()]),
     [form.headers]
-  );
-  const modelsList = useMemo(
-    () => (form.models.length ? form.models : [emptyModel()]),
-    [form.models]
   );
   const apiKeyEntries = useMemo(
     () =>
@@ -459,7 +410,6 @@ export function BaseProviderForm({
         ? 'unavailable'
         : 'ready';
   const actualApiKeyEntries = form.apiKeyEntries ?? [];
-  const supportsModelImage = brand === 'openaiCompatibility';
   const singleConnectivity =
     brand === 'codex' || brand === 'meta' || brand === 'xai'
       ? { status: connectivity.codexStatus, run: connectivity.runCodex }
@@ -468,20 +418,6 @@ export function BaseProviderForm({
         : isClaudeLikeBrand(brand)
           ? { status: connectivity.claudeStatus, run: connectivity.runClaude }
           : null;
-
-  const updateModelEntry = (idx: number, patch: Partial<ModelEntryInput>) => {
-    updateField(
-      'models',
-      modelsList.map((it, i) => (i === idx ? { ...it, ...patch } : it))
-    );
-  };
-
-  const removeModelEntry = (idx: number) => {
-    updateField(
-      'models',
-      modelsList.filter((_, i) => i !== idx)
-    );
-  };
 
   return (
     <form id={formId} className={styles.form} onSubmit={handleSubmit} noValidate>
@@ -503,48 +439,15 @@ export function BaseProviderForm({
         ) : null}
 
         {descriptor.supportsApiKey ? (
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={`${fid}-apiKey`}>
-              {t('providersPage.form.apiKey')}
-            </label>
-            <div className={styles.passwordField}>
-              <input
-                id={`${fid}-apiKey`}
-                className={styles.passwordInput}
-                type={showSingleApiKey ? 'text' : 'password'}
-                value={form.apiKey}
-                onChange={(e) => updateField('apiKey', e.target.value)}
-                autoComplete="new-password"
-                data-1p-ignore="true"
-                data-lpignore="true"
-                data-bwignore="true"
-                placeholder={
-                  mode === 'edit'
-                    ? t('providersPage.form.apiKeyEditPlaceholder')
-                    : t('providersPage.form.apiKeyCreatePlaceholder')
-                }
-                disabled={mutating}
-              />
-              <button
-                type="button"
-                className={styles.passwordToggle}
-                onClick={() => setShowSingleApiKey((v) => !v)}
-                disabled={mutating}
-                aria-label={
-                  showSingleApiKey
-                    ? t('providersPage.form.hideApiKey')
-                    : t('providersPage.form.showApiKey')
-                }
-                title={
-                  showSingleApiKey
-                    ? t('providersPage.form.hideApiKey')
-                    : t('providersPage.form.showApiKey')
-                }
-              >
-                {showSingleApiKey ? <IconEyeOff size={16} /> : <IconEye size={16} />}
-              </button>
-            </div>
-          </div>
+          <ApiKeyField
+            id={`${fid}-apiKey`}
+            mode={mode}
+            value={form.apiKey}
+            visible={showSingleApiKey}
+            disabled={mutating}
+            onChange={(value) => updateField('apiKey', value)}
+            onToggle={() => setShowSingleApiKey((visible) => !visible)}
+          />
         ) : null}
 
         {descriptor.supportsBaseUrl ? (
@@ -623,25 +526,12 @@ export function BaseProviderForm({
         ) : null}
 
         {brand !== 'openaiCompatibility' ? (
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={`${fid}-weight`}>
-              {t('providersPage.form.weight')}
-            </label>
-            <input
-              id={`${fid}-weight`}
-              type="number"
-              step="1"
-              max={MAX_CREDENTIAL_WEIGHT}
-              className={styles.input}
-              value={form.weight ?? ''}
-              placeholder="1"
-              onChange={(e) =>
-                updateField('weight', e.target.value === '' ? undefined : Number(e.target.value))
-              }
-              disabled={mutating}
-            />
-            <span className={styles.labelHint}>{t('providersPage.form.weightHint')}</span>
-          </div>
+          <WeightField
+            id={`${fid}-weight`}
+            value={form.weight}
+            disabled={mutating}
+            onChange={(value) => updateField('weight', value)}
+          />
         ) : null}
 
         {descriptor.supportsTestModel ? (
@@ -833,52 +723,15 @@ export function BaseProviderForm({
       ) : null}
 
       {descriptor.supportsModels ? (
-        <Collapsible
+        <ProviderModelSection
           label={t('providersPage.form.modelsSection')}
-          hint={`${existingModelNames.size}`}
-        >
-          <div className={styles.entriesList}>
-            {discovery.available ? (
-              <div className={styles.entriesToolbar}>
-                <button
-                  type="button"
-                  className={styles.connectivityBtn}
-                  onClick={openDiscovery}
-                  disabled={mutating}
-                >
-                  <IconDownload size={14} />
-                  <span>{t('providersPage.discovery.openButton')}</span>
-                </button>
-              </div>
-            ) : null}
-            {discovery.available && discoveryOpen ? (
-              <ModelDiscoveryPanel
-                loading={discovery.loading}
-                error={discovery.error}
-                models={discovery.models}
-                hasFetched={discovery.hasFetched}
-                existingNames={existingModelNames}
-                mutating={mutating}
-                onApply={(names) => {
-                  applyDiscoveredModels(names);
-                }}
-                onReload={() => void discovery.fetch()}
-                onClose={closeDiscovery}
-              />
-            ) : null}
-            <ModelEntriesEditor
-              providerBrand={brand}
-              models={modelsList}
-              supportsImage={supportsModelImage}
-              supportsThinking
-              mutating={mutating}
-              removeDisabled={modelsList.length <= 1}
-              onUpdate={updateModelEntry}
-              onAdd={() => updateField('models', [...modelsList, emptyModel()])}
-              onRemove={removeModelEntry}
-            />
-          </div>
-        </Collapsible>
+          showCount
+          brand={brand}
+          models={form.models}
+          discovery={discovery.available ? discovery : undefined}
+          mutating={mutating}
+          onChange={(update) => setForm((prev) => ({ ...prev, models: update(prev.models) }))}
+        />
       ) : null}
 
       {descriptor.supportsExcludedModels ? (

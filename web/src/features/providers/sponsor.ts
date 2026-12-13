@@ -1,6 +1,3 @@
-import type { Config, OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
-import type { SponsorProviderRaw } from './types';
-
 export const APIKEY_FUN_PROVIDER_NAME = 'apikeyFun';
 export const APIKEY_FUN_DISPLAY_NAME = 'APIKEY.FUN';
 export const APIKEY_FUN_AFFILIATE_URL = 'https://apikey.fan/register?aff=AKCPA';
@@ -140,57 +137,4 @@ export const normalizeApiKeyFunUsagePayload = (payload: unknown): ApiKeyFunUsage
     limit,
     used,
   };
-};
-
-const matchesApiKeyFunOpenAIBaseUrl = (value: string | undefined | null): boolean => {
-  const normalized = normalizeBaseUrl(value);
-  return APIKEY_FUN_BASE_URL_OPTIONS.some(
-    (option) =>
-      normalized === normalizeBaseUrl(option.openaiBaseUrl) ||
-      normalized === normalizeBaseUrl(option.codexBaseUrl)
-  );
-};
-
-const matchesApiKeyFunAnthropicBaseUrl = (value: string | undefined | null): boolean => {
-  const normalized = normalizeBaseUrl(value);
-  return APIKEY_FUN_BASE_URL_OPTIONS.some(
-    (option) => normalized === normalizeBaseUrl(option.anthropicBaseUrl)
-  );
-};
-
-export const isApiKeyFunOpenAIProvider = (
-  config: OpenAIProviderConfig | undefined | null
-): boolean => {
-  if (!config) return false;
-  return matchesApiKeyFunOpenAIBaseUrl(config.baseUrl);
-};
-
-export const isApiKeyFunClaudeProvider = (
-  config: ProviderKeyConfig | undefined | null
-): boolean => {
-  if (!config) return false;
-  return matchesApiKeyFunAnthropicBaseUrl(config.baseUrl);
-};
-
-export const isApiKeyFunCodexProvider = (config: ProviderKeyConfig | undefined | null): boolean => {
-  if (!config) return false;
-  return matchesApiKeyFunOpenAIBaseUrl(config.baseUrl);
-};
-
-export const buildApiKeyFunRaw = (config: Config | null | undefined): SponsorProviderRaw => ({
-  openai: (config?.openaiCompatibility ?? [])
-    .map((item, index) => ({ config: item, index: item.sourceIndex ?? index }))
-    .filter((item) => isApiKeyFunOpenAIProvider(item.config)),
-  claude: (config?.claudeApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isApiKeyFunClaudeProvider(item.config)),
-  codex: (config?.codexApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isApiKeyFunCodexProvider(item.config)),
-  gemini: [],
-});
-
-export const hasApiKeyFunConfig = (config: Config | null | undefined): boolean => {
-  const raw = buildApiKeyFunRaw(config);
-  return raw.openai.length > 0 || raw.claude.length > 0 || raw.codex.length > 0;
 };

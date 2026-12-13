@@ -34,24 +34,4 @@ export interface Config {
   raw?: Record<string, unknown>;
 }
 
-export type RawConfigSection =
-  | 'debug'
-  | 'proxy-url'
-  | 'request-retry'
-  | 'quota-exceeded'
-  | 'request-log'
-  | 'logging-to-file'
-  | 'logs-max-total-size-mb'
-  | 'ws-auth'
-  | 'force-model-prefix'
-  | 'routing/strategy'
-  | 'api-keys'
-  | 'gemini-api-key'
-  | 'interactions-api-key'
-  | 'codex-api-key'
-  | 'meta-api-key'
-  | 'xai-api-key'
-  | 'claude-api-key'
-  | 'vertex-api-key'
-  | 'openai-compatibility'
-  | 'oauth-excluded-models';
+export type ConfigUIField = Exclude<keyof Config, 'raw' | 'providerGroups'>;

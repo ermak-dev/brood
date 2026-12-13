@@ -1,30 +1,7 @@
-import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
+import type { OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
 import { hasDisableAllModelsRule, stripDisableAllModelsRule } from '@/components/providers/utils';
 import { maskApiKey } from '@/utils/format';
-import {
-  APIKEY_FUN_DISPLAY_NAME,
-  APIKEY_FUN_PROTOCOLS,
-  getApiKeyFunProtocolUrls,
-  resolveApiKeyFunBaseUrl,
-} from './sponsor';
-import {
-  FENNO_AI_DISPLAY_NAME,
-  FENNO_AI_PROTOCOL_LABELS,
-  getFennoAIProtocolUrls,
-  resolveFennoAIBaseUrl,
-} from './fennoAI';
-import {
-  QINIU_CLOUD_DISPLAY_NAME,
-  QINIU_CLOUD_PROTOCOL_LABELS,
-  getQiniuCloudProtocolUrls,
-  resolveQiniuCloudBaseUrl,
-} from './qiniuCloud';
-import {
-  KIMI_DISPLAY_NAME,
-  KIMI_PROTOCOL_LABELS,
-  getKimiProtocolUrls,
-  resolveKimiBaseUrl,
-} from './kimi';
+import { getSponsorProviderDefinition } from './sponsorDefinitions';
 import type {
   ProviderBrand,
   ProviderResource,
@@ -58,7 +35,7 @@ const truncateForId = (value: string | undefined | null): string => {
   return trimmed.slice(0, 8);
 };
 
-function providerKeyToResource(
+export function providerKeyToResource(
   brand: KeyBrand,
   config: ProviderKeyConfig,
   index: number
@@ -106,34 +83,6 @@ function providerKeyToResource(
   };
 }
 
-export function geminiToResource(config: GeminiKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('gemini', config, index);
-}
-
-export function interactionsToResource(config: GeminiKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('interactions', config, index);
-}
-
-export function codexToResource(config: ProviderKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('codex', config, index);
-}
-
-export function metaToResource(config: ProviderKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('meta', config, index);
-}
-
-export function xaiToResource(config: ProviderKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('xai', config, index);
-}
-
-export function claudeToResource(config: ProviderKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('claude', config, index);
-}
-
-export function vertexToResource(config: ProviderKeyConfig, index: number): ProviderResource {
-  return providerKeyToResource('vertex', config, index);
-}
-
 export function openaiToResource(config: OpenAIProviderConfig, index: number): ProviderResource {
   const sourceIndex = config.sourceIndex ?? index;
   const name = (config.name ?? '').trim();
@@ -164,23 +113,11 @@ export function openaiToResource(config: OpenAIProviderConfig, index: number): P
   };
 }
 
-interface SponsorResourceOptions {
-  displayName: string;
-  protocolLabels: readonly string[];
-  resolveBaseUrl: (value: string | undefined | null) => string;
-  getProtocolUrls: (value: string | undefined | null) => {
-    anthropic: string;
-    openai: string;
-    codex: string;
-    gemini: string;
-  };
-}
-
-function sponsorRawToResource(
+export function sponsorRawToResource(
   brand: SponsorProviderBrand,
-  raw: SponsorProviderRaw,
-  options: SponsorResourceOptions
+  raw: SponsorProviderRaw
 ): ProviderResource | null {
+  const options = getSponsorProviderDefinition(brand);
   if (
     raw.openai.length === 0 &&
     raw.claude.length === 0 &&
@@ -308,40 +245,4 @@ function sponsorRawToResource(
     },
     raw,
   };
-}
-
-export function apiKeyFunToResource(raw: SponsorProviderRaw): ProviderResource | null {
-  return sponsorRawToResource('apikeyFun', raw, {
-    displayName: APIKEY_FUN_DISPLAY_NAME,
-    protocolLabels: APIKEY_FUN_PROTOCOLS,
-    resolveBaseUrl: resolveApiKeyFunBaseUrl,
-    getProtocolUrls: getApiKeyFunProtocolUrls,
-  });
-}
-
-export function fennoAIToResource(raw: SponsorProviderRaw): ProviderResource | null {
-  return sponsorRawToResource('fennoAI', raw, {
-    displayName: FENNO_AI_DISPLAY_NAME,
-    protocolLabels: FENNO_AI_PROTOCOL_LABELS,
-    resolveBaseUrl: resolveFennoAIBaseUrl,
-    getProtocolUrls: getFennoAIProtocolUrls,
-  });
-}
-
-export function qiniuCloudToResource(raw: SponsorProviderRaw): ProviderResource | null {
-  return sponsorRawToResource('qiniuCloud', raw, {
-    displayName: QINIU_CLOUD_DISPLAY_NAME,
-    protocolLabels: QINIU_CLOUD_PROTOCOL_LABELS,
-    resolveBaseUrl: resolveQiniuCloudBaseUrl,
-    getProtocolUrls: getQiniuCloudProtocolUrls,
-  });
-}
-
-export function kimiToResource(raw: SponsorProviderRaw): ProviderResource | null {
-  return sponsorRawToResource('kimi', raw, {
-    displayName: KIMI_DISPLAY_NAME,
-    protocolLabels: KIMI_PROTOCOL_LABELS,
-    resolveBaseUrl: resolveKimiBaseUrl,
-    getProtocolUrls: getKimiProtocolUrls,
-  });
 }

@@ -1,6 +1,3 @@
-import type { Config, GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
-import type { SponsorProviderRaw } from './types';
-
 export const QINIU_CLOUD_PROVIDER_NAME = 'qiniuCloud';
 export const QINIU_CLOUD_DISPLAY_NAME = '七牛云';
 export const QINIU_CLOUD_AFFILIATE_URL = 'https://s.qiniu.com/miI73q';
@@ -71,69 +68,3 @@ export const getQiniuCloudProtocolUrls = (value: string | undefined | null) => {
     gemini: matched.geminiBaseUrl,
   };
 };
-
-const matchesQiniuCloudOpenAIBaseUrl = (value: string | undefined | null): boolean => {
-  const normalized = normalizeBaseUrl(value);
-  return QINIU_CLOUD_BASE_URL_OPTIONS.some(
-    (option) =>
-      normalized === normalizeBaseUrl(option.openaiBaseUrl) ||
-      normalized === normalizeBaseUrl(option.codexBaseUrl)
-  );
-};
-
-const matchesQiniuCloudAnthropicBaseUrl = (value: string | undefined | null): boolean => {
-  const normalized = normalizeBaseUrl(value);
-  return QINIU_CLOUD_BASE_URL_OPTIONS.some(
-    (option) => normalized === normalizeBaseUrl(option.anthropicBaseUrl)
-  );
-};
-
-const matchesQiniuCloudGeminiBaseUrl = (value: string | undefined | null): boolean => {
-  const normalized = normalizeBaseUrl(value);
-  return QINIU_CLOUD_BASE_URL_OPTIONS.some(
-    (option) => normalized === normalizeBaseUrl(option.geminiBaseUrl)
-  );
-};
-
-export const isQiniuCloudOpenAIProvider = (
-  config: OpenAIProviderConfig | undefined | null
-): boolean => {
-  if (!config) return false;
-  return matchesQiniuCloudOpenAIBaseUrl(config.baseUrl);
-};
-
-export const isQiniuCloudClaudeProvider = (
-  config: ProviderKeyConfig | undefined | null
-): boolean => {
-  if (!config) return false;
-  return matchesQiniuCloudAnthropicBaseUrl(config.baseUrl);
-};
-
-export const isQiniuCloudCodexProvider = (
-  config: ProviderKeyConfig | undefined | null
-): boolean => {
-  if (!config) return false;
-  return matchesQiniuCloudOpenAIBaseUrl(config.baseUrl);
-};
-
-export const isQiniuCloudGeminiProvider = (
-  config: GeminiKeyConfig | undefined | null
-): boolean => {
-  if (!config) return false;
-  return matchesQiniuCloudGeminiBaseUrl(config.baseUrl);
-};
-
-export const buildQiniuCloudRaw = (config: Config | null | undefined): SponsorProviderRaw => ({
-  openai: (config?.openaiCompatibility ?? [])
-    .map((item, index) => ({ config: item, index: item.sourceIndex ?? index }))
-    .filter((item) => isQiniuCloudOpenAIProvider(item.config)),
-  claude: (config?.claudeApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isQiniuCloudClaudeProvider(item.config)),
-  codex: (config?.codexApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isQiniuCloudCodexProvider(item.config)),
-  gemini: (config?.geminiApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isQiniuCloudGeminiProvider(item.config)),
-});

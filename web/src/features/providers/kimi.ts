@@ -1,6 +1,3 @@
-import type { Config, OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
-import type { SponsorProviderRaw } from './types';
-
 export const KIMI_PROVIDER_NAME = 'kimi';
 export const KIMI_DISPLAY_NAME = 'Kimi';
 export const KIMI_LEGACY_OPENAI_BASE_URL = 'https://api.moonshot.ai';
@@ -77,42 +74,3 @@ export const getKimiProtocolUrls = (value: string | undefined | null) => {
     gemini: '',
   };
 };
-
-export const isKimiOpenAIProvider = (config: OpenAIProviderConfig | undefined | null): boolean => {
-  if (!config) return false;
-  const baseUrl = normalizeBaseUrl(config.baseUrl);
-  return (
-    KIMI_BASE_URL_OPTIONS.some((option) => baseUrl === normalizeBaseUrl(option.openaiBaseUrl)) ||
-    baseUrl === normalizeBaseUrl(KIMI_LEGACY_OPENAI_BASE_URL) ||
-    baseUrl === normalizeBaseUrl(KIMI_DOMESTIC_BASE_URL)
-  );
-};
-
-export const isKimiClaudeProvider = (config: ProviderKeyConfig | undefined | null): boolean => {
-  if (!config) return false;
-  const baseUrl = normalizeBaseUrl(config.baseUrl);
-  return KIMI_BASE_URL_OPTIONS.some(
-    (option) => baseUrl === normalizeBaseUrl(option.anthropicBaseUrl)
-  );
-};
-
-export const isKimiCodexProvider = (config: ProviderKeyConfig | undefined | null): boolean => {
-  if (!config) return false;
-  const baseUrl = normalizeBaseUrl(config.baseUrl);
-  return KIMI_BASE_URL_OPTIONS.some(
-    (option) => baseUrl === normalizeBaseUrl(option.codexBaseUrl)
-  );
-};
-
-export const buildKimiRaw = (config: Config | null | undefined): SponsorProviderRaw => ({
-  openai: (config?.openaiCompatibility ?? [])
-    .map((item, index) => ({ config: item, index: item.sourceIndex ?? index }))
-    .filter((item) => isKimiOpenAIProvider(item.config)),
-  claude: (config?.claudeApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isKimiClaudeProvider(item.config)),
-  codex: (config?.codexApiKeys ?? [])
-    .map((item, index) => ({ config: item, index }))
-    .filter((item) => isKimiCodexProvider(item.config)),
-  gemini: [],
-});

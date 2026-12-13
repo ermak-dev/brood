@@ -1,23 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Collapsible } from '@/components/ui/Collapsible';
 import { Select } from '@/components/ui/Select';
 import {
   IconAlertTriangle,
   IconChevronDown,
   IconCheckCircle2,
   IconDollarSign,
-  IconDownload,
-  IconEye,
-  IconEyeOff,
   IconLoader2,
   IconPlus,
   IconX,
 } from '@/components/ui/icons';
 import { hasDisableAllModelsRule } from '@/components/providers/utils';
 import { maskApiKey } from '@/utils/format';
-import { MAX_CREDENTIAL_WEIGHT } from '@/utils/credentialWeight';
-import { mergeDiscoveredModels } from '../../modelEntries';
+import { ApiKeyField, WeightField } from './ProviderCredentialFields';
 import type { ApiKeyFunUsageSummary } from '../../sponsor';
 import { isSponsorPartialMutationError } from '../../sponsorMutationRecovery';
 import {
@@ -39,9 +34,9 @@ import type {
   SponsorProviderBrand,
   SponsorProviderRaw,
 } from '../../types';
-import { ModelDiscoveryPanel } from './ModelDiscoveryPanel';
-import { ModelEntriesEditor } from './ModelEntriesEditor';
-import { useModelDiscovery, type UseModelDiscoveryResult } from './useModelDiscovery';
+import { emptyModel, validateWeights } from './providerFormDraft';
+import { ProviderModelSection } from './ProviderModelSection';
+import { useModelDiscovery } from './useModelDiscovery';
 import { useSponsorUsageCheck, type SponsorUsageMessages } from './useSponsorUsageCheck';
 import styles from './sharedForm.module.scss';
 import { readRuntimePolicy, validateRuntimePolicy } from '../../runtimePolicy';
@@ -61,16 +56,6 @@ interface SponsorProviderFormProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-interface SponsorModelSectionProps {
-  label: string;
-  description: string;
-  protocol: SponsorProtocol;
-  models: ModelEntryInput[];
-  discovery: UseModelDiscoveryResult;
-  mutating: boolean;
-  onChange: (next: ModelEntryInput[]) => void;
-}
-
 interface SponsorKeyEntryCardProps {
   entry: SponsorKeyEntryInput;
   index: number;
@@ -83,8 +68,6 @@ interface SponsorKeyEntryCardProps {
   onChange: (entry: SponsorKeyEntryInput) => void;
   onRemove: () => void;
 }
-
-const emptyModel = (): ModelEntryInput => ({ name: '', alias: '' });
 
 const emptySponsorKeyEntry = (
   definition: SponsorProviderDefinition,
@@ -219,87 +202,6 @@ const sponsorKeyEntriesFromRaw = (
   return entries.length ? entries : [emptySponsorKeyEntry(definition)];
 };
 
-function SponsorModelSection({
-  label,
-  description,
-  protocol,
-  models,
-  discovery,
-  mutating,
-  onChange,
-}: SponsorModelSectionProps) {
-  const { t } = useTranslation();
-  const [discoveryOpen, setDiscoveryOpen] = useState(false);
-  const modelsList = useMemo(() => (models.length ? models : [emptyModel()]), [models]);
-  const existingModelNames = useMemo(() => {
-    const set = new Set<string>();
-    modelsList.forEach((model) => {
-      const name = (model.name ?? '').trim();
-      if (name) set.add(name);
-    });
-    return set;
-  }, [modelsList]);
-
-  const openDiscovery = () => {
-    setDiscoveryOpen(true);
-    if (!discovery.loading && !discovery.hasFetched) {
-      void discovery.fetch();
-    }
-  };
-
-  return (
-    <Collapsible label={label}>
-      <div className={styles.entriesList}>
-        <p className={styles.sectionDesc}>{description}</p>
-        <div className={styles.entriesToolbar}>
-          <button
-            type="button"
-            className={styles.connectivityBtn}
-            onClick={openDiscovery}
-            disabled={mutating}
-          >
-            <IconDownload size={14} />
-            <span>{t('providersPage.discovery.openButton')}</span>
-          </button>
-        </div>
-        {discoveryOpen ? (
-          <ModelDiscoveryPanel
-            loading={discovery.loading}
-            error={discovery.error}
-            models={discovery.models}
-            hasFetched={discovery.hasFetched}
-            existingNames={existingModelNames}
-            mutating={mutating}
-            onApply={(picked) => onChange(mergeDiscoveredModels(modelsList, picked))}
-            onReload={() => void discovery.fetch()}
-            onClose={() => setDiscoveryOpen(false)}
-          />
-        ) : null}
-        <ModelEntriesEditor
-          providerBrand={protocol === 'openai' ? 'openaiCompatibility' : protocol}
-          models={modelsList}
-          supportsImage={protocol === 'openai'}
-          supportsThinking
-          mutating={mutating}
-          removeDisabled={modelsList.length <= 1}
-          onUpdate={(modelIndex, patch) =>
-            onChange(
-              modelsList.map((item, itemIndex) =>
-                itemIndex === modelIndex ? { ...item, ...patch } : item
-              )
-            )
-          }
-          onAdd={() => onChange([...modelsList, emptyModel()])}
-          onRemove={(modelIndex) => {
-            const next = modelsList.filter((_, itemIndex) => itemIndex !== modelIndex);
-            onChange(next.length ? next : [emptyModel()]);
-          }}
-        />
-      </div>
-    </Collapsible>
-  );
-}
-
 function SponsorKeyEntryCard({
   entry,
   index,
@@ -362,8 +264,9 @@ function SponsorKeyEntryCard({
     ],
     [entry.apiKey, entry.existingApiKey, entry.proxyUrl]
   );
+  const providerBrand = discoveryBrandForSponsorProtocol(entry.protocol);
   const discovery = useModelDiscovery({
-    brand: discoveryBrandForSponsorProtocol(entry.protocol),
+    brand: providerBrand,
     baseUrl: endpointUrl,
     proxyUrl: entry.proxyUrl,
     formHeaders: discoveryHeaders,
@@ -497,49 +400,16 @@ function SponsorKeyEntryCard({
             <span className={styles.sponsorProtocolUrl}>{endpointUrl}</span>
           </div>
 
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={`${formId}-group-${index}-api-key`}>
-              {t('providersPage.form.apiKey')}
-            </label>
-            <div className={styles.passwordField}>
-              <input
-                id={`${formId}-group-${index}-api-key`}
-                className={styles.passwordInput}
-                type={showApiKey ? 'text' : 'password'}
-                value={entry.apiKey}
-                onChange={(event) => updateEntry({ apiKey: event.target.value })}
-                autoComplete="new-password"
-                data-1p-ignore="true"
-                data-lpignore="true"
-                data-bwignore="true"
-                placeholder={
-                  mode === 'edit'
-                    ? t('providersPage.form.apiKeyEditPlaceholder')
-                    : t('providersPage.form.apiKeyCreatePlaceholder')
-                }
-                disabled={mutating}
-              />
-              <button
-                type="button"
-                className={styles.passwordToggle}
-                onClick={() => setShowApiKey((value) => !value)}
-                disabled={mutating}
-                aria-label={
-                  showApiKey
-                    ? t('providersPage.form.hideApiKey')
-                    : t('providersPage.form.showApiKey')
-                }
-                title={
-                  showApiKey
-                    ? t('providersPage.form.hideApiKey')
-                    : t('providersPage.form.showApiKey')
-                }
-              >
-                {showApiKey ? <IconEyeOff size={16} /> : <IconEye size={16} />}
-              </button>
-            </div>
-            <span className={styles.labelHint}>{t('providersPage.sponsor.apiKeyHint')}</span>
-          </div>
+          <ApiKeyField
+            id={`${formId}-group-${index}-api-key`}
+            mode={mode}
+            value={entry.apiKey}
+            visible={showApiKey}
+            disabled={mutating}
+            hint={t('providersPage.sponsor.apiKeyHint')}
+            onChange={(apiKey) => updateEntry({ apiKey })}
+            onToggle={() => setShowApiKey((visible) => !visible)}
+          />
 
           {definition.supportsUsageCheck ? (
             <div className={styles.sponsorUsageSection}>
@@ -657,27 +527,12 @@ function SponsorKeyEntryCard({
             </div>
           </div>
 
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={`${formId}-group-${index}-weight`}>
-              {t('providersPage.form.weight')}
-            </label>
-            <input
-              id={`${formId}-group-${index}-weight`}
-              type="number"
-              step="1"
-              max={MAX_CREDENTIAL_WEIGHT}
-              className={styles.input}
-              value={entry.weight ?? ''}
-              placeholder="1"
-              onChange={(event) =>
-                updateEntry({
-                  weight: event.target.value === '' ? undefined : Number(event.target.value),
-                })
-              }
-              disabled={mutating}
-            />
-            <span className={styles.labelHint}>{t('providersPage.form.weightHint')}</span>
-          </div>
+          <WeightField
+            id={`${formId}-group-${index}-weight`}
+            value={entry.weight}
+            disabled={mutating}
+            onChange={(weight) => updateEntry({ weight })}
+          />
 
           <label className={styles.checkboxRow}>
             <input
@@ -694,7 +549,7 @@ function SponsorKeyEntryCard({
           </label>
 
           <ProviderBehaviorEditor
-            brand={entry.protocol === 'openai' ? 'openaiCompatibility' : entry.protocol}
+            brand={providerBrand}
             value={entry}
             onChange={updateEntry}
             disabled={mutating}
@@ -705,14 +560,14 @@ function SponsorKeyEntryCard({
             disabled={mutating}
           />
 
-          <SponsorModelSection
+          <ProviderModelSection
             label={t(`providersPage.sponsor.protocolModels.${modelKey}`)}
             description={t(`providersPage.sponsor.protocolModelHints.${modelKey}`)}
-            protocol={entry.protocol}
+            brand={providerBrand}
             models={entry.models}
             discovery={discovery}
             mutating={mutating}
-            onChange={(models) => updateEntry({ models })}
+            onChange={(update) => updateEntry({ models: update(entry.models) })}
           />
         </div>
       ) : null}
@@ -810,17 +665,10 @@ export function SponsorProviderForm({
     if (protocolSet.size !== entries.length) {
       return t('providersPage.sponsor.validation.protocolDuplicate');
     }
-    if (
-      entries.some((entry) => entry.weight !== undefined && !Number.isSafeInteger(entry.weight))
-    ) {
-      return t('providersPage.form.validation.weightInteger');
-    }
-    if (
-      entries.some((entry) => entry.weight !== undefined && entry.weight > MAX_CREDENTIAL_WEIGHT)
-    ) {
-      return t('providersPage.form.validation.weightMax', { max: MAX_CREDENTIAL_WEIGHT });
-    }
-    return null;
+    return validateWeights(
+      entries.map((entry) => entry.weight),
+      t
+    );
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {

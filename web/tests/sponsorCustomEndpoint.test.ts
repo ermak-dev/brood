@@ -1,14 +1,13 @@
+import { classifySponsors } from '@/features/providers/sponsorDefinitions';
 import { describe, expect, test } from 'bun:test';
 import { openaiToResource } from '../src/features/providers/adapters';
 import {
-  buildQiniuCloudRaw,
   QINIU_CLOUD_BASE_URL_OPTIONS,
   QINIU_CLOUD_PROVIDER_NAME,
 } from '../src/features/providers/qiniuCloud';
 import {
   APIKEY_FUN_OPENAI_BASE_URL,
   APIKEY_FUN_PROVIDER_NAME,
-  buildApiKeyFunRaw,
 } from '../src/features/providers/sponsor';
 import { normalizeConfigResponse } from '../src/services/api/transformers';
 
@@ -41,23 +40,27 @@ const mixedOpenAIConfig = (name: string, officialBaseUrl: string) => ({
 
 describe('sponsor custom endpoint isolation', () => {
   test('keeps APIKEY.FUN-named custom endpoints in the generic OpenAI group', () => {
-    expect(buildApiKeyFunRaw(customOpenAIConfig(APIKEY_FUN_PROVIDER_NAME)).openai).toEqual([]);
+    expect(
+      classifySponsors(customOpenAIConfig(APIKEY_FUN_PROVIDER_NAME)).sponsors.apikeyFun.openai
+    ).toEqual([]);
   });
 
   test('keeps Qiniu-named custom endpoints in the generic OpenAI group', () => {
-    expect(buildQiniuCloudRaw(customOpenAIConfig(QINIU_CLOUD_PROVIDER_NAME)).openai).toEqual([]);
+    expect(
+      classifySponsors(customOpenAIConfig(QINIU_CLOUD_PROVIDER_NAME)).sponsors.qiniuCloud.openai
+    ).toEqual([]);
   });
 
   test('keeps same-name custom entries outside sponsor delete targets', () => {
     expect(
-      buildApiKeyFunRaw(
+      classifySponsors(
         mixedOpenAIConfig(APIKEY_FUN_PROVIDER_NAME, APIKEY_FUN_OPENAI_BASE_URL)
-      ).openai.map((item) => item.index)
+      ).sponsors.apikeyFun.openai.map((item) => item.index)
     ).toEqual([0]);
     expect(
-      buildQiniuCloudRaw(
+      classifySponsors(
         mixedOpenAIConfig(QINIU_CLOUD_PROVIDER_NAME, QINIU_CLOUD_BASE_URL_OPTIONS[0].openaiBaseUrl)
-      ).openai.map((item) => item.index)
+      ).sponsors.qiniuCloud.openai.map((item) => item.index)
     ).toEqual([0]);
   });
 
@@ -86,17 +89,20 @@ describe('sponsor custom endpoint isolation', () => {
     });
 
     expect(config.openaiCompatibility?.map((item) => item.sourceIndex)).toEqual([1, 2, 3]);
-    expect(buildApiKeyFunRaw(config).openai.map((item) => item.index)).toEqual([1, 3]);
+    expect(classifySponsors(config).sponsors.apikeyFun.openai.map((item) => item.index)).toEqual([
+      1, 3,
+    ]);
     expect(openaiToResource(config.openaiCompatibility![1], 1).originalIndex).toBe(2);
   });
 
   test('still aggregates each sponsor official OpenAI endpoint', () => {
     expect(
-      buildApiKeyFunRaw(openAIConfig('custom-name', APIKEY_FUN_OPENAI_BASE_URL)).openai.length
+      classifySponsors(openAIConfig('custom-name', APIKEY_FUN_OPENAI_BASE_URL)).sponsors.apikeyFun
+        .openai.length
     ).toBe(1);
     expect(
-      buildQiniuCloudRaw(openAIConfig('custom-name', QINIU_CLOUD_BASE_URL_OPTIONS[0].openaiBaseUrl))
-        .openai.length
+      classifySponsors(openAIConfig('custom-name', QINIU_CLOUD_BASE_URL_OPTIONS[0].openaiBaseUrl))
+        .sponsors.qiniuCloud.openai.length
     ).toBe(1);
   });
 });

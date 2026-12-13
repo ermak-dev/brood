@@ -82,8 +82,8 @@ export function SystemPage() {
   const auth = useAuthStore();
   const config = useConfigStore((state) => state.config);
   const fetchConfig = useConfigStore((state) => state.fetchConfig);
-  const clearCache = useConfigStore((state) => state.clearCache);
-  const updateConfigValue = useConfigStore((state) => state.updateConfigValue);
+  const invalidateCache = useConfigStore((state) => state.invalidateCache);
+  const patchConfig = useConfigStore((state) => state.patchConfig);
 
   const models = useModelsStore((state) => state.models);
   const modelsLoading = useModelsStore((state) => state.loading);
@@ -215,17 +215,19 @@ export function SystemPage() {
 
     const previous = requestLogEnabled;
     setRequestLogSaving(true);
-    updateConfigValue('request-log', requestLogDraft);
+    patchConfig('requestLog', requestLogDraft);
 
     try {
       await configApi.updateRequestLog(requestLogDraft);
-      clearCache('request-log');
+      if (useAuthStore.getState().sessionRevision !== auth.sessionRevision) return;
+      invalidateCache();
       showNotification(t('notification.request_log_updated'), 'success');
       setRequestLogModalOpen(false);
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-      updateConfigValue('request-log', previous);
+      if (useAuthStore.getState().sessionRevision !== auth.sessionRevision) return;
+      patchConfig('requestLog', previous);
       showNotification(
         `${t('notification.update_failed')}${message ? `: ${message}` : ''}`,
         'error'

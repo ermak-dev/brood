@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { authFilesApi } from '@/services/api';
+import { planAliasChange } from './aliasChange';
+import { apiClient, authFilesApi } from '@/services/api';
 import { useNotificationStore } from '@/stores';
 import type { AuthFileItem, OAuthModelAliasEntry } from '@/types';
 import type { AuthFileModelItem, OAuthConfigLoadError } from '@/features/authFiles/constants';
@@ -51,14 +52,14 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
   const excludedUnsupportedRef = useRef(false);
   const mappingsUnsupportedRef = useRef(false);
   const excludedReadyRef = useRef(false);
-  const modelAliasReadyRef = useRef(false);
+  const modelAliasRevisionRef = useRef<number | null>(null);
   const excludedLoadRequestRef = useRef(0);
   const modelAliasLoadRequestRef = useRef(0);
 
   useEffect(
     () => () => {
       excludedReadyRef.current = false;
-      modelAliasReadyRef.current = false;
+      modelAliasRevisionRef.current = null;
       excludedLoadRequestRef.current += 1;
       modelAliasLoadRequestRef.current += 1;
     },
@@ -160,17 +161,26 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
 
   const loadModelAlias = useCallback(async () => {
     const requestId = ++modelAliasLoadRequestRef.current;
-    modelAliasReadyRef.current = false;
+    const revision = apiClient.getConnectionRevision();
+    modelAliasRevisionRef.current = null;
     setModelAliasError('loading');
     try {
       const res = await authFilesApi.getOauthModelAlias();
-      if (requestId !== modelAliasLoadRequestRef.current) return;
+      if (
+        requestId !== modelAliasLoadRequestRef.current ||
+        revision !== apiClient.getConnectionRevision()
+      )
+        return;
       mappingsUnsupportedRef.current = false;
-      modelAliasReadyRef.current = true;
+      modelAliasRevisionRef.current = revision;
       setModelAlias(res || {});
       setModelAliasError(null);
     } catch (err: unknown) {
-      if (requestId !== modelAliasLoadRequestRef.current) return;
+      if (
+        requestId !== modelAliasLoadRequestRef.current ||
+        revision !== apiClient.getConnectionRevision()
+      )
+        return;
       const status =
         typeof err === 'object' && err !== null && 'status' in err
           ? (err as { status?: unknown }).status
@@ -250,7 +260,7 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
         variant: 'danger',
         confirmText: t('common.confirm'),
         onConfirm: async () => {
-          if (!modelAliasReadyRef.current) {
+          if (modelAliasRevisionRef.current !== apiClient.getConnectionRevision()) {
             showLoadRequired();
             return;
           }
@@ -270,7 +280,7 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
 
   const handleMappingUpdate = useCallback(
     async (provider: string, sourceModel: string, newAlias: string) => {
-      if (!modelAliasReadyRef.current) {
+      if (modelAliasRevisionRef.current !== apiClient.getConnectionRevision()) {
         showLoadRequired();
         return;
       }
@@ -333,7 +343,7 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
         variant: 'danger',
         confirmText: t('common.confirm'),
         onConfirm: async () => {
-          if (!modelAliasReadyRef.current) {
+          if (modelAliasRevisionRef.current !== apiClient.getConnectionRevision()) {
             showLoadRequired();
             return;
           }
@@ -371,7 +381,7 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
 
   const handleToggleFork = useCallback(
     async (provider: string, sourceModel: string, alias: string, fork: boolean) => {
-      if (!modelAliasReadyRef.current) {
+      if (modelAliasRevisionRef.current !== apiClient.getConnectionRevision()) {
         showLoadRequired();
         return;
       }
@@ -410,74 +420,46 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
     [loadModelAlias, modelAlias, showLoadRequired, showNotification, t]
   );
 
-  const handleRenameAlias = useCallback(
-    async (oldAlias: string, newAlias: string) => {
-      if (!modelAliasReadyRef.current) {
-        showLoadRequired();
-        return;
-      }
-      const oldTrim = oldAlias.trim();
-      const newTrim = newAlias.trim();
-      if (!oldTrim || !newTrim || oldTrim === newTrim) return;
-
-      const oldKey = oldTrim.toLowerCase();
-      const providersToUpdate = Object.entries(modelAlias).filter(([_, mappings]) =>
-        mappings.some((m) => (m.alias ?? '').trim().toLowerCase() === oldKey)
+  const applyAliasChange = useCallback(
+    async (changes: ReturnType<typeof planAliasChange>, action: 'save' | 'delete') => {
+      if (modelAliasRevisionRef.current !== apiClient.getConnectionRevision())
+        return showLoadRequired();
+      if (!changes.length) return;
+      const revision = apiClient.getConnectionRevision();
+      const results = await Promise.allSettled(
+        changes.map(async ([provider, entries]) =>
+          entries.length
+            ? authFilesApi.saveOauthModelAlias(provider, entries)
+            : authFilesApi.deleteOauthModelAlias(provider)
+        )
       );
-
-      if (providersToUpdate.length === 0) return;
-
-      let hadFailure = false;
-      let failureMessage = '';
-
-      try {
-        const results = await Promise.allSettled(
-          providersToUpdate.map(([provider, mappings]) => {
-            const nextMappings = mappings.map((m) =>
-              (m.alias ?? '').trim().toLowerCase() === oldKey ? { ...m, alias: newTrim } : m
-            );
-            return authFilesApi.saveOauthModelAlias(provider, nextMappings);
-          })
-        );
-
-        const failures = results.filter(
-          (result): result is PromiseRejectedResult => result.status === 'rejected'
-        );
-
-        if (failures.length > 0) {
-          hadFailure = true;
-          const reason = failures[0].reason;
-          failureMessage = reason instanceof Error ? reason.message : String(reason ?? '');
-        }
-      } finally {
-        await loadModelAlias();
-      }
-
-      if (hadFailure) {
-        showNotification(
-          failureMessage
-            ? `${t('oauth_model_alias.save_failed')}: ${failureMessage}`
-            : t('oauth_model_alias.save_failed'),
-          'error'
-        );
-      } else {
-        showNotification(t('oauth_model_alias.save_success'), 'success');
-      }
+      // Даже при частичном отказе другие провайдеры уже могли сохранить изменения.
+      if (revision !== apiClient.getConnectionRevision()) return;
+      await loadModelAlias();
+      if (revision !== apiClient.getConnectionRevision()) return;
+      const failure = results.find((result) => result.status === 'rejected');
+      if (!failure) return showNotification(t(`oauth_model_alias.${action}_success`), 'success');
+      const reason = failure.reason;
+      const detail = reason instanceof Error ? reason.message : String(reason ?? '');
+      const message = t(`oauth_model_alias.${action}_failed`);
+      showNotification(detail ? `${message}: ${detail}` : message, 'error');
     },
-    [loadModelAlias, modelAlias, showLoadRequired, showNotification, t]
+    [loadModelAlias, showLoadRequired, showNotification, t]
+  );
+
+  const handleRenameAlias = useCallback(
+    (oldAlias: string, newAlias: string) =>
+      applyAliasChange(planAliasChange(modelAlias, oldAlias, newAlias), 'save'),
+    [applyAliasChange, modelAlias]
   );
 
   const handleDeleteAlias = useCallback(
     (aliasName: string) => {
       const aliasTrim = aliasName.trim();
-      if (!aliasTrim) return;
-      const aliasKey = aliasTrim.toLowerCase();
-      const providersToUpdate = Object.entries(modelAlias).filter(([_, mappings]) =>
-        mappings.some((m) => (m.alias ?? '').trim().toLowerCase() === aliasKey)
-      );
-
-      if (providersToUpdate.length === 0) return;
-
+      const changes = planAliasChange(modelAlias, aliasTrim, null);
+      if (!changes.length) return;
+      const revision = apiClient.getConnectionRevision();
+      const request = modelAliasLoadRequestRef.current;
       showConfirmation({
         title: t('oauth_model_alias.delete_alias_title', { defaultValue: 'Delete Alias' }),
         message: (
@@ -490,53 +472,13 @@ export function useAuthFilesOauth(options: UseAuthFilesOauthOptions): UseAuthFil
         variant: 'danger',
         confirmText: t('common.confirm'),
         onConfirm: async () => {
-          if (!modelAliasReadyRef.current) {
-            showLoadRequired();
-            return;
-          }
-          let hadFailure = false;
-          let failureMessage = '';
-
-          try {
-            const results = await Promise.allSettled(
-              providersToUpdate.map(([provider, mappings]) => {
-                const nextMappings = mappings.filter(
-                  (m) => (m.alias ?? '').trim().toLowerCase() !== aliasKey
-                );
-                if (nextMappings.length === 0) {
-                  return authFilesApi.deleteOauthModelAlias(provider);
-                }
-                return authFilesApi.saveOauthModelAlias(provider, nextMappings);
-              })
-            );
-
-            const failures = results.filter(
-              (result): result is PromiseRejectedResult => result.status === 'rejected'
-            );
-
-            if (failures.length > 0) {
-              hadFailure = true;
-              const reason = failures[0].reason;
-              failureMessage = reason instanceof Error ? reason.message : String(reason ?? '');
-            }
-          } finally {
-            await loadModelAlias();
-          }
-
-          if (hadFailure) {
-            showNotification(
-              failureMessage
-                ? `${t('oauth_model_alias.delete_failed')}: ${failureMessage}`
-                : t('oauth_model_alias.delete_failed'),
-              'error'
-            );
-          } else {
-            showNotification(t('oauth_model_alias.delete_success'), 'success');
-          }
+          if (revision !== apiClient.getConnectionRevision()) return;
+          if (request !== modelAliasLoadRequestRef.current) return showLoadRequired();
+          await applyAliasChange(changes, 'delete');
         },
       });
     },
-    [loadModelAlias, modelAlias, showConfirmation, showLoadRequired, showNotification, t]
+    [applyAliasChange, modelAlias, showConfirmation, showLoadRequired, t]
   );
 
   return {

@@ -522,15 +522,6 @@ export const providersApi = {
   createKey,
   updateKey,
   deleteKey,
-  async getVertexConfigs() {
-    return normalizeProviderGroups(await getGroups('vertex')) as ProviderKeyConfig[];
-  },
-  async getOpenAIProviders() {
-    return normalizeProviderGroups(
-      await getGroups('openai-compatibility'),
-      true
-    ) as OpenAIProviderConfig[];
-  },
   async createOpenAIProvider(config: OpenAIProviderConfig) {
     const groups = await getGroups('openai-compatibility');
     await putGroups('openai-compatibility', [...groups, serializeOpenAIGroup(config)]);

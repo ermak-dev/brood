@@ -1,14 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { FENNO_AI_CODEX_BASE_URL, FENNO_AI_PROVIDER_NAME } from '../src/features/providers/fennoAI';
 import {
-  buildFennoAIRaw,
-  FENNO_AI_CODEX_BASE_URL,
-  FENNO_AI_PROVIDER_NAME,
-} from '../src/features/providers/fennoAI';
-import { getSponsorProviderDefinition } from '../src/features/providers/sponsorDefinitions';
+  classifySponsors,
+  getSponsorProviderDefinition,
+} from '../src/features/providers/sponsorDefinitions';
 
 describe('FennoAI provider aggregation', () => {
   test('does not claim OpenAI configs that its form cannot display', () => {
-    const raw = buildFennoAIRaw({
+    const raw = classifySponsors({
       openaiCompatibility: [
         {
           name: FENNO_AI_PROVIDER_NAME,
@@ -17,7 +16,7 @@ describe('FennoAI provider aggregation', () => {
         },
       ],
       codexApiKeys: [{ apiKey: 'codex-key', baseUrl: FENNO_AI_CODEX_BASE_URL }],
-    });
+    }).sponsors.fennoAI;
 
     expect(getSponsorProviderDefinition('fennoAI').protocols).toEqual(['codex', 'claude']);
     expect(raw.openai).toEqual([]);

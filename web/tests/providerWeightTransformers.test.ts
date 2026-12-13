@@ -1,3 +1,4 @@
+import { configApi } from '@/services/api/config';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { apiClient } from '../src/services/api/client';
 import { providersApi } from '../src/services/api/providers';
@@ -86,7 +87,7 @@ describe('provider credential weight normalization', () => {
       return undefined;
     }) as typeof apiClient.put;
 
-    const current = (await providersApi.getOpenAIProviders())[0];
+    const current = (await configApi.getConfig()).openaiCompatibility![0];
     await providersApi.updateOpenAIProvider('example', 0, {
       ...current,
       apiKeyEntries: [

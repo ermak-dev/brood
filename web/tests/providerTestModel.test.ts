@@ -1,3 +1,4 @@
+import { configApi } from '@/services/api/config';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { apiClient } from '../src/services/api/client';
@@ -48,7 +49,7 @@ describe('connectivity test models are not backend configuration', () => {
 
     test(`edit ignores temporary model selection ${JSON.stringify(testModel)}`, async () => {
       const state = backend([fixture()]);
-      const current = (await providersApi.getOpenAIProviders())[0];
+      const current = (await configApi.getConfig()).openaiCompatibility![0];
       const config = { ...current, testModel, priority: 2 };
       await providersApi.updateOpenAIProvider(current.name, 0, config);
       expect(state()).toEqual([{ ...fixture(), priority: 2 }]);
@@ -65,7 +66,7 @@ describe('connectivity test models are not backend configuration', () => {
       keys: [{ 'api-key': 'fixture-key', future: 'keep' }],
     };
     const state = backend([group]);
-    const current = (await providersApi.getOpenAIProviders())[0];
+    const current = (await configApi.getConfig()).openaiCompatibility![0];
     expect(current).not.toHaveProperty('testModel');
     expect(current.models?.[0]).not.toHaveProperty('testModel');
     await providersApi.updateOpenAIProvider(current.name, 0, { ...current, priority: 3 });
