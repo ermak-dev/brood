@@ -205,7 +205,7 @@ export const ANTIGRAVITY_CONFIG: QuotaProviderData<AntigravityQuotaState, Antigr
   filterFn: (file) => isAntigravityFile(file) && !isDisabledAuthFile(file),
   fetchQuota: fetchAntigravityQuota,
   storeSelector: (state) => state.antigravityQuota,
-  storeSetter: 'setAntigravityQuota',
+  storeSetter: (state) => state.setAntigravityQuota,
   buildLoadingState: () => ({
     status: 'loading',
     groups: [],

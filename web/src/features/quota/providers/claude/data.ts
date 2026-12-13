@@ -42,10 +42,7 @@ export type ClaudeQuotaData = {
   observedAt: string;
 };
 
-export const hasClaudeUsageData = (quota?: ClaudeQuotaState): boolean =>
-  Boolean(
-    quota?.observedAt || quota?.windows?.length || quota?.extraUsage || quota?.dollarWindows?.length
-  );
+export { hasClaudeUsageData } from '@/stores/useQuotaStore';
 
 const findFableUsageLimit = (payload: ClaudeUsagePayload) => {
   if (!Array.isArray(payload.limits)) return null;
@@ -254,7 +251,7 @@ export const CLAUDE_CONFIG: QuotaProviderData<ClaudeQuotaState, ClaudeQuotaData>
   filterFn: (file) => isClaudeFile(file) && !isDisabledAuthFile(file),
   fetchQuota: fetchClaudeQuota,
   storeSelector: (state) => state.claudeQuota,
-  storeSetter: 'setClaudeQuota',
+  storeSetter: (state) => state.setClaudeQuota,
   buildLoadingState: () => ({ status: 'loading', windows: [] }),
   buildSuccessState: (data) => ({
     status: 'success',

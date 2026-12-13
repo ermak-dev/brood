@@ -33,6 +33,14 @@ import {
   writeVisualServer,
   validateVisualServer,
 } from '@/features/config/visualConfigServer';
+import {
+  CONNECTION_SECTIONS,
+  REQUEST_SECTIONS,
+  PROVIDER_SECTIONS,
+  SCALAR_SECTIONS,
+  type ScalarSection,
+  type ScalarValues,
+} from '@/features/config/visualConfigScalars';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -74,12 +82,6 @@ function deleteIfMapEmpty(doc: YamlDocument, path: YamlPath): void {
 function deletePathInDoc(doc: YamlDocument, path: YamlPath): void {
   doc.deleteIn(path);
   if (path.length > 1) deleteIfMapEmpty(doc, path.slice(0, -1));
-}
-
-function setBooleanInDoc(doc: YamlDocument, path: YamlPath, value: boolean): void {
-  // Callers only write dirty fields. Explicit false must override backend defaults
-  // even when the original document omitted the key (for example, ws-auth).
-  doc.setIn(path, value);
 }
 
 function setStringInDoc(doc: YamlDocument, path: YamlPath, value: unknown): void {
@@ -142,18 +144,104 @@ function setDisableImageGenerationInDoc(
   if (docHas(doc, path)) doc.setIn(path, false);
 }
 
-const PAYLOAD_DIRTY_FIELDS = [
-  'payloadDefaultRules',
-  'payloadDefaultRawRules',
-  'payloadOverrideRules',
-  'payloadOverrideRawRules',
-  'payloadFilterRules',
-] as const;
+function readScalarValues(parsed: Record<string, unknown>): ScalarValues {
+  const values: Partial<ScalarValues> = {};
+  for (const { path, fields } of SCALAR_SECTIONS) {
+    let section: Record<string, unknown> | null = parsed;
+    for (const part of path) section = asRecord(section?.[part]);
+    for (const [key, name, kind] of fields) {
+      const raw = section?.[name];
+      switch (kind) {
+        case 'boolean':
+          values[key] = Boolean(raw);
+          break;
+        case 'wsAuth':
+          values[key] = Boolean(raw ?? DEFAULT_VISUAL_VALUES.wsAuth);
+          break;
+        case 'signatureCache':
+          values[key] = Boolean(raw ?? true);
+          break;
+        case 'string':
+          values[key] = typeof raw === 'string' ? raw : '';
+          break;
+        case 'integer':
+          values[key] = String(raw ?? '');
+          break;
+        case 'apiKeys':
+          values[key] = parseApiKeysText(raw);
+          break;
+        case 'strategy':
+          values[key] = parseRoutingStrategy(raw);
+          break;
+        case 'imageMode':
+          values[key] = parseDisableImageGenerationMode(raw);
+          break;
+      }
+    }
+  }
+  return values as ScalarValues;
+}
 
-const PAYLOAD_SECTIONS = ['default', 'default-raw', 'override', 'override-raw', 'filter'] as const;
+function writeScalarSections(
+  doc: YamlDocument,
+  sections: ScalarSection[],
+  values: VisualConfigValues,
+  dirtyFields: ReadonlySet<string>
+): void {
+  for (const { path, fields, manageMap } of sections) {
+    const dirty = fields.filter(([key]) => dirtyFields.has(key));
+    if (!dirty.length) continue;
+    // Сервер принимает routing: null, но setIn не может пройти через null.
+    if (path[0] === 'routing') {
+      const routing = doc.getIn(['routing'], true);
+      if (isScalar(routing) && routing.value === null) ensureMapInDoc(doc, ['routing']);
+    }
+    if (manageMap) ensureMapInDoc(doc, path);
+    for (const [key, name, kind] of dirty) {
+      const target = [...path, name];
+      switch (kind) {
+        case 'string':
+          setStringInDoc(doc, target, values[key]);
+          break;
+        case 'integer':
+          setIntFromStringInDoc(doc, target, values[key]);
+          break;
+        case 'apiKeys': {
+          const keys = values[key]
+            .split('\n')
+            .map((item) => item.trim())
+            .filter(Boolean);
+          if (keys.length) doc.setIn(target, keys);
+          else if (doc.hasIn(target)) doc.deleteIn(target);
+          break;
+        }
+        case 'imageMode':
+          setDisableImageGenerationInDoc(doc, target, values[key]);
+          break;
+        case 'signatureCache':
+          if (!values[key] || doc.hasIn(target)) doc.setIn(target, values[key]);
+          break;
+        case 'boolean':
+        case 'wsAuth':
+        case 'strategy':
+          doc.setIn(target, values[key]);
+          break;
+      }
+    }
+    if (manageMap) deleteIfMapEmpty(doc, path);
+  }
+}
+
+const PAYLOAD_RULES = [
+  ['payloadDefaultRules', 'default'],
+  ['payloadDefaultRawRules', 'default-raw'],
+  ['payloadOverrideRules', 'override'],
+  ['payloadOverrideRawRules', 'override-raw'],
+] as const;
+const PAYLOAD_SECTIONS = [...PAYLOAD_RULES, ['payloadFilterRules', 'filter']] as const;
 
 function hasPayloadDirtyFields(dirtyFields: Set<string>): boolean {
-  return PAYLOAD_DIRTY_FIELDS.some((field) => dirtyFields.has(field));
+  return PAYLOAD_SECTIONS.some(([field]) => dirtyFields.has(field));
 }
 
 function getIntegerError(value: string): 'integer' | undefined {
@@ -1206,77 +1294,18 @@ function getNextDirtyFields(
     );
   }
 
-  (
-    [
-      'rmDisableAutoUpdatePanel',
-      'errorLogsMaxFiles',
-      'usageStatisticsEnabled',
-      'redisUsageQueueRetentionSeconds',
-      'pluginsEnabled',
-      'passthroughHeaders',
-      'disableCooling',
-      'disableImageGeneration',
-      'gptImage2BaseModel',
-      'authAutoRefreshWorkers',
-      'antigravitySignatureCacheEnabled',
-      'antigravitySignatureBypassStrict',
-      'claudeHeaderUserAgent',
-      'claudeHeaderPackageVersion',
-      'claudeHeaderRuntimeVersion',
-      'claudeHeaderOs',
-      'claudeHeaderArch',
-      'claudeHeaderTimeout',
-      'claudeHeaderStabilizeDeviceProfile',
-      'codexHeaderUserAgent',
-      'codexHeaderBetaFeatures',
-      'host',
-      'port',
-      'tlsEnable',
-      'tlsCert',
-      'tlsKey',
-      'rmAllowRemote',
-      'rmSecretKey',
-      'rmDisableControlPanel',
-      'rmPanelRepo',
-      'authDir',
-      'apiKeysText',
-      'debug',
-      'commercialMode',
-      'loggingToFile',
-      'logsMaxTotalSizeMb',
-      'proxyUrl',
-      'forceModelPrefix',
-      'requestRetry',
-      'maxRetryCredentials',
-      'maxRetryInterval',
-      'wsAuth',
-      'quotaAntigravityCredits',
-      'routingStrategy',
-      'routingSessionAffinity',
-      'routingSessionAffinityTTL',
-    ] as Array<keyof VisualConfigValues>
-  ).forEach(updateScalarDirty);
+  for (const { fields } of SCALAR_SECTIONS) {
+    for (const [key] of fields) updateScalarDirty(key);
+  }
 
-  if (Object.prototype.hasOwnProperty.call(patch, 'pluginStoreSources')) {
-    updateDirty(
-      'pluginStoreSources',
-      areStringArraysEqual(nextValues.pluginStoreSources, baselineValues.pluginStoreSources)
-    );
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'antigravitySensitiveWords')) {
-    updateDirty(
-      'antigravitySensitiveWords',
-      areStringArraysEqual(
-        nextValues.antigravitySensitiveWords,
-        baselineValues.antigravitySensitiveWords
-      )
-    );
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'devinSensitiveWords')) {
-    updateDirty(
-      'devinSensitiveWords',
-      areStringArraysEqual(nextValues.devinSensitiveWords, baselineValues.devinSensitiveWords)
-    );
+  for (const key of [
+    'pluginStoreSources',
+    'antigravitySensitiveWords',
+    'devinSensitiveWords',
+  ] as const) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) {
+      updateDirty(key, areStringArraysEqual(nextValues[key], baselineValues[key]));
+    }
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'pluginStoreAuth')) {
     updateDirty(
@@ -1285,32 +1314,10 @@ function getNextDirtyFields(
     );
   }
 
-  if (Object.prototype.hasOwnProperty.call(patch, 'payloadDefaultRules')) {
-    updateDirty(
-      'payloadDefaultRules',
-      arePayloadRulesEqual(nextValues.payloadDefaultRules, baselineValues.payloadDefaultRules)
-    );
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'payloadDefaultRawRules')) {
-    updateDirty(
-      'payloadDefaultRawRules',
-      arePayloadRulesEqual(nextValues.payloadDefaultRawRules, baselineValues.payloadDefaultRawRules)
-    );
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'payloadOverrideRules')) {
-    updateDirty(
-      'payloadOverrideRules',
-      arePayloadRulesEqual(nextValues.payloadOverrideRules, baselineValues.payloadOverrideRules)
-    );
-  }
-  if (Object.prototype.hasOwnProperty.call(patch, 'payloadOverrideRawRules')) {
-    updateDirty(
-      'payloadOverrideRawRules',
-      arePayloadRulesEqual(
-        nextValues.payloadOverrideRawRules,
-        baselineValues.payloadOverrideRawRules
-      )
-    );
+  for (const [field] of PAYLOAD_RULES) {
+    if (Object.prototype.hasOwnProperty.call(patch, field)) {
+      updateDirty(field, arePayloadRulesEqual(nextValues[field], baselineValues[field]));
+    }
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'payloadFilterRules')) {
     updateDirty(
@@ -1319,25 +1326,17 @@ function getNextDirtyFields(
     );
   }
   if (patch.streaming) {
-    const streamingPatch = patch.streaming;
-    if (Object.prototype.hasOwnProperty.call(streamingPatch, 'keepaliveSeconds')) {
-      updateDirty(
-        'streaming.keepaliveSeconds',
-        nextValues.streaming.keepaliveSeconds === baselineValues.streaming.keepaliveSeconds
-      );
-    }
-    if (Object.prototype.hasOwnProperty.call(streamingPatch, 'bootstrapRetries')) {
-      updateDirty(
-        'streaming.bootstrapRetries',
-        nextValues.streaming.bootstrapRetries === baselineValues.streaming.bootstrapRetries
-      );
-    }
-    if (Object.prototype.hasOwnProperty.call(streamingPatch, 'nonstreamKeepaliveInterval')) {
-      updateDirty(
-        'streaming.nonstreamKeepaliveInterval',
-        nextValues.streaming.nonstreamKeepaliveInterval ===
-          baselineValues.streaming.nonstreamKeepaliveInterval
-      );
+    for (const key of [
+      'keepaliveSeconds',
+      'bootstrapRetries',
+      'nonstreamKeepaliveInterval',
+    ] as const) {
+      if (Object.prototype.hasOwnProperty.call(patch.streaming, key)) {
+        updateDirty(
+          `streaming.${key}`,
+          nextValues.streaming[key] === baselineValues.streaming[key]
+        );
+      }
     }
   }
 
@@ -1406,127 +1405,24 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
 
   const parsedRaw: unknown = parseYaml(yamlContent) || {};
   const parsed = asRecord(parsedRaw) ?? {};
-  const v8Server = asRecord(parsed?.['server']);
-  const v8Routing = asRecord(parsed?.['routing']);
-  const v8RoutingRetry = asRecord(v8Routing?.['retry']);
-  const v8RoutingCooldown = asRecord(v8Routing?.['cooldown']);
   const v8Requests = asRecord(parsed?.['requests']);
   const v8Oauth = asRecord(parsed?.['oauth']);
   const v8OauthProviders = asRecord(v8Oauth?.['providers']);
-  const v8OauthProvidersAistudio = asRecord(v8OauthProviders?.['aistudio']);
-  const v8OauthProvidersCodex = asRecord(v8OauthProviders?.['codex']);
-  const v8Upstream = asRecord(parsed?.['upstream']);
-  const v8UpstreamClaude = asRecord(v8Upstream?.['claude']);
-  const v8OauthProvidersAntigravity = asRecord(v8OauthProviders?.['antigravity']);
-  const v8Multimedia = asRecord(parsed?.['multimedia']);
-  const v8Observability = asRecord(parsed?.['observability']);
-  const v8ObservabilityLogs = asRecord(v8Observability?.['logs']);
-  const v8ObservabilityUsage = asRecord(v8Observability?.['usage']);
-  const tls = asRecord(v8Server?.['tls']);
-  const remoteManagement = asRecord(parsed['management']);
-  const routing = asRecord(parsed.routing);
   const payload = asRecord(v8Requests?.['payload']);
   const streaming = asRecord(v8Requests?.['streaming']);
   const plugins = asRecord(parsed.plugins);
   const antigravity = asRecord(v8OauthProviders?.['antigravity']);
   const devin = asRecord(v8OauthProviders?.['devin']);
-  const claudeHeaderDefaults = asRecord(v8UpstreamClaude?.['header-defaults']);
-  const codexHeaderDefaults = asRecord(v8OauthProvidersCodex?.['header-defaults']);
 
   const newValues: VisualConfigValues = {
     ...readVisualAdditions(document),
     ...readVisualServer(document),
-    host: typeof v8Server?.['host'] === 'string' ? v8Server?.['host'] : '',
-    port: String(v8Server?.['port'] ?? ''),
-
-    tlsEnable: Boolean(tls?.enable),
-    tlsCert: typeof tls?.cert === 'string' ? tls.cert : '',
-    tlsKey: typeof tls?.key === 'string' ? tls.key : '',
-
-    rmAllowRemote: Boolean(remoteManagement?.['allow-remote']),
-    rmSecretKey:
-      typeof remoteManagement?.['secret-key'] === 'string' ? remoteManagement['secret-key'] : '',
-    rmDisableControlPanel: Boolean(remoteManagement?.['disable-control-panel']),
-    rmDisableAutoUpdatePanel: Boolean(remoteManagement?.['disable-auto-update-panel']),
-    rmPanelRepo:
-      typeof remoteManagement?.['panel-github-repository'] === 'string'
-        ? remoteManagement['panel-github-repository']
-        : '',
-
-    authDir: typeof v8Oauth?.['auth-dir'] === 'string' ? v8Oauth?.['auth-dir'] : '',
-    apiKeysText: parseApiKeysText(asRecord(parsed.access)?.['api-keys']),
-    pluginsEnabled: Boolean(plugins?.enabled),
+    ...readScalarValues(parsed),
     pluginStoreSources: parseStringList(plugins?.['store-sources']),
     pluginStoreAuth: parsePluginStoreAuthRules(plugins?.['store-auth']),
 
-    debug: Boolean(v8ObservabilityLogs?.['debug']),
-    commercialMode: Boolean(v8Server?.['commercial-mode']),
-    loggingToFile: Boolean(v8ObservabilityLogs?.['logging-to-file']),
-    logsMaxTotalSizeMb: String(v8ObservabilityLogs?.['logs-max-total-size-mb'] ?? ''),
-    errorLogsMaxFiles: String(v8ObservabilityLogs?.['error-logs-max-files'] ?? ''),
-    usageStatisticsEnabled: Boolean(v8ObservabilityUsage?.['usage-statistics-enabled']),
-    redisUsageQueueRetentionSeconds: String(
-      v8ObservabilityUsage?.['redis-usage-queue-retention-seconds'] ?? ''
-    ),
-
-    proxyUrl: typeof v8Requests?.['proxy-url'] === 'string' ? v8Requests?.['proxy-url'] : '',
-    forceModelPrefix: Boolean(v8Routing?.['force-model-prefix']),
-    passthroughHeaders: Boolean(v8Requests?.['passthrough-headers']),
-    requestRetry: String(v8RoutingRetry?.['request-retry'] ?? ''),
-    maxRetryCredentials: String(v8RoutingRetry?.['max-retry-credentials'] ?? ''),
-    maxRetryInterval: String(v8RoutingRetry?.['max-retry-interval'] ?? ''),
-    disableCooling: Boolean(v8RoutingCooldown?.['disable-cooling']),
-    disableImageGeneration: parseDisableImageGenerationMode(
-      v8Multimedia?.['disable-image-generation']
-    ),
-    gptImage2BaseModel:
-      typeof v8Multimedia?.['gpt-image-2-base-model'] === 'string'
-        ? v8Multimedia?.['gpt-image-2-base-model']
-        : '',
-    authAutoRefreshWorkers: String(v8Oauth?.['auth-auto-refresh-workers'] ?? ''),
-    wsAuth: Boolean(v8OauthProvidersAistudio?.['ws-auth'] ?? DEFAULT_VISUAL_VALUES.wsAuth),
     antigravitySensitiveWords: parseStringList(antigravity?.['sensitive-words']),
     devinSensitiveWords: parseStringList(devin?.['sensitive-words']),
-    antigravitySignatureCacheEnabled: Boolean(
-      v8OauthProvidersAntigravity?.['signature-cache-enabled'] ?? true
-    ),
-    antigravitySignatureBypassStrict: Boolean(
-      v8OauthProvidersAntigravity?.['signature-bypass-strict']
-    ),
-
-    claudeHeaderUserAgent:
-      typeof claudeHeaderDefaults?.['user-agent'] === 'string'
-        ? claudeHeaderDefaults['user-agent']
-        : '',
-    claudeHeaderPackageVersion:
-      typeof claudeHeaderDefaults?.['package-version'] === 'string'
-        ? claudeHeaderDefaults['package-version']
-        : '',
-    claudeHeaderRuntimeVersion:
-      typeof claudeHeaderDefaults?.['runtime-version'] === 'string'
-        ? claudeHeaderDefaults['runtime-version']
-        : '',
-    claudeHeaderOs: typeof claudeHeaderDefaults?.os === 'string' ? claudeHeaderDefaults.os : '',
-    claudeHeaderArch:
-      typeof claudeHeaderDefaults?.arch === 'string' ? claudeHeaderDefaults.arch : '',
-    claudeHeaderTimeout:
-      typeof claudeHeaderDefaults?.timeout === 'string' ? claudeHeaderDefaults.timeout : '',
-    claudeHeaderStabilizeDeviceProfile: Boolean(claudeHeaderDefaults?.['stabilize-device-profile']),
-    codexHeaderUserAgent:
-      typeof codexHeaderDefaults?.['user-agent'] === 'string'
-        ? codexHeaderDefaults['user-agent']
-        : '',
-    codexHeaderBetaFeatures:
-      typeof codexHeaderDefaults?.['beta-features'] === 'string'
-        ? codexHeaderDefaults['beta-features']
-        : '',
-
-    quotaAntigravityCredits: Boolean(antigravity?.['antigravity-credits'] ?? false),
-
-    routingStrategy: parseRoutingStrategy(routing?.strategy),
-    routingSessionAffinity: Boolean(routing?.['session-affinity']),
-    routingSessionAffinityTTL:
-      typeof routing?.['session-affinity-ttl'] === 'string' ? routing['session-affinity-ttl'] : '',
 
     payloadDefaultRules: parsePayloadRules(payload?.default),
     payloadDefaultRawRules: parseRawPayloadRules(payload?.['default-raw']),
@@ -1619,9 +1515,9 @@ export function useVisualConfig() {
         const payloadBaseline = rebasedPayload?.values ?? baselineValues;
         if (rebasedPayload && hasPayloadDirtyFields(dirtyFields)) {
           const draftDoc = parseDocument(rebasedPayload.yaml);
-          PAYLOAD_DIRTY_FIELDS.forEach((field, index) => {
+          PAYLOAD_SECTIONS.forEach(([field, section]) => {
             if (!dirtyFields.has(field)) return;
-            const path = ['requests', 'payload', PAYLOAD_SECTIONS[index]];
+            const path = ['requests', 'payload', section];
             const node = draftDoc.getIn(path, true);
             if (node) {
               ensureMapInDoc(doc, ['requests']);
@@ -1654,99 +1550,10 @@ export function useVisualConfig() {
         }
         const shouldWritePluginStoreAuth = dirtyFields.has('pluginStoreAuth');
 
-        // The backend accepts null routing as defaults, but YAML setIn cannot traverse it.
-        // Normalize only this legal null section, and only when routing is being edited.
-        const routingNode = doc.getIn(['routing'], true);
-        if (
-          isScalar(routingNode) &&
-          routingNode.value === null &&
-          [
-            'forceModelPrefix',
-            'requestRetry',
-            'maxRetryCredentials',
-            'maxRetryInterval',
-            'disableCooling',
-            'routingStrategy',
-            'routingSessionAffinity',
-            'routingSessionAffinityTTL',
-          ].some((field) => dirtyFields.has(field as keyof VisualConfigValues))
-        ) {
-          ensureMapInDoc(doc, ['routing']);
-        }
-
-        if (dirtyFields.has('host')) setStringInDoc(doc, ['server', 'host'], values.host);
-        if (dirtyFields.has('port')) setIntFromStringInDoc(doc, ['server', 'port'], values.port);
-
-        const tlsDirty =
-          dirtyFields.has('tlsEnable') || dirtyFields.has('tlsCert') || dirtyFields.has('tlsKey');
-        if (tlsDirty) {
-          ensureMapInDoc(doc, ['server', 'tls']);
-          if (dirtyFields.has('tlsEnable')) {
-            setBooleanInDoc(doc, ['server', 'tls', 'enable'], values.tlsEnable);
-          }
-          if (dirtyFields.has('tlsCert'))
-            setStringInDoc(doc, ['server', 'tls', 'cert'], values.tlsCert);
-          if (dirtyFields.has('tlsKey'))
-            setStringInDoc(doc, ['server', 'tls', 'key'], values.tlsKey);
-          deleteIfMapEmpty(doc, ['server', 'tls']);
-        }
-
-        const remoteManagementDirty =
-          dirtyFields.has('rmAllowRemote') ||
-          dirtyFields.has('rmSecretKey') ||
-          dirtyFields.has('rmDisableControlPanel') ||
-          dirtyFields.has('rmDisableAutoUpdatePanel') ||
-          dirtyFields.has('rmPanelRepo');
-        if (remoteManagementDirty) {
-          ensureMapInDoc(doc, ['management']);
-          if (dirtyFields.has('rmAllowRemote')) {
-            setBooleanInDoc(doc, ['management', 'allow-remote'], values.rmAllowRemote);
-          }
-          if (dirtyFields.has('rmSecretKey')) {
-            setStringInDoc(doc, ['management', 'secret-key'], values.rmSecretKey);
-          }
-          if (dirtyFields.has('rmDisableControlPanel')) {
-            setBooleanInDoc(
-              doc,
-              ['management', 'disable-control-panel'],
-              values.rmDisableControlPanel
-            );
-          }
-          if (dirtyFields.has('rmDisableAutoUpdatePanel')) {
-            setBooleanInDoc(
-              doc,
-              ['management', 'disable-auto-update-panel'],
-              values.rmDisableAutoUpdatePanel
-            );
-          }
-          if (dirtyFields.has('rmPanelRepo')) {
-            setStringInDoc(doc, ['management', 'panel-github-repository'], values.rmPanelRepo);
-          }
-          deleteIfMapEmpty(doc, ['management']);
-        }
-
-        if (dirtyFields.has('authDir')) setStringInDoc(doc, ['oauth', 'auth-dir'], values.authDir);
-        if (dirtyFields.has('apiKeysText')) {
-          const apiKeys = values.apiKeysText
-            .split('\n')
-            .map((key) => key.trim())
-            .filter(Boolean);
-          if (apiKeys.length > 0) {
-            doc.setIn(['access', 'api-keys'], apiKeys);
-          } else if (docHas(doc, ['access', 'api-keys'])) {
-            doc.deleteIn(['access', 'api-keys']);
-          }
-        }
-
-        const pluginsDirty =
-          dirtyFields.has('pluginsEnabled') ||
-          dirtyFields.has('pluginStoreSources') ||
-          shouldWritePluginStoreAuth;
+        writeScalarSections(doc, CONNECTION_SECTIONS, values, dirtyFields);
+        const pluginsDirty = dirtyFields.has('pluginStoreSources') || shouldWritePluginStoreAuth;
         if (pluginsDirty) {
           ensureMapInDoc(doc, ['plugins']);
-          if (dirtyFields.has('pluginsEnabled')) {
-            setBooleanInDoc(doc, ['plugins', 'enabled'], values.pluginsEnabled);
-          }
           if (dirtyFields.has('pluginStoreSources')) {
             setStringListInDoc(doc, ['plugins', 'store-sources'], values.pluginStoreSources);
           }
@@ -1761,90 +1568,7 @@ export function useVisualConfig() {
           deleteIfMapEmpty(doc, ['plugins']);
         }
 
-        if (dirtyFields.has('debug'))
-          setBooleanInDoc(doc, ['observability', 'logs', 'debug'], values.debug);
-        if (dirtyFields.has('commercialMode')) {
-          setBooleanInDoc(doc, ['server', 'commercial-mode'], values.commercialMode);
-        }
-        if (dirtyFields.has('loggingToFile')) {
-          setBooleanInDoc(doc, ['observability', 'logs', 'logging-to-file'], values.loggingToFile);
-        }
-        if (dirtyFields.has('logsMaxTotalSizeMb')) {
-          setIntFromStringInDoc(
-            doc,
-            ['observability', 'logs', 'logs-max-total-size-mb'],
-            values.logsMaxTotalSizeMb
-          );
-        }
-        if (dirtyFields.has('errorLogsMaxFiles')) {
-          setIntFromStringInDoc(
-            doc,
-            ['observability', 'logs', 'error-logs-max-files'],
-            values.errorLogsMaxFiles
-          );
-        }
-        if (dirtyFields.has('usageStatisticsEnabled')) {
-          setBooleanInDoc(
-            doc,
-            ['observability', 'usage', 'usage-statistics-enabled'],
-            values.usageStatisticsEnabled
-          );
-        }
-        if (dirtyFields.has('redisUsageQueueRetentionSeconds')) {
-          setIntFromStringInDoc(
-            doc,
-            ['observability', 'usage', 'redis-usage-queue-retention-seconds'],
-            values.redisUsageQueueRetentionSeconds
-          );
-        }
-
-        if (dirtyFields.has('proxyUrl'))
-          setStringInDoc(doc, ['requests', 'proxy-url'], values.proxyUrl);
-        if (dirtyFields.has('forceModelPrefix')) {
-          setBooleanInDoc(doc, ['routing', 'force-model-prefix'], values.forceModelPrefix);
-        }
-        if (dirtyFields.has('passthroughHeaders')) {
-          setBooleanInDoc(doc, ['requests', 'passthrough-headers'], values.passthroughHeaders);
-        }
-        if (dirtyFields.has('requestRetry')) {
-          setIntFromStringInDoc(doc, ['routing', 'retry', 'request-retry'], values.requestRetry);
-        }
-        if (dirtyFields.has('maxRetryCredentials')) {
-          setIntFromStringInDoc(
-            doc,
-            ['routing', 'retry', 'max-retry-credentials'],
-            values.maxRetryCredentials
-          );
-        }
-        if (dirtyFields.has('maxRetryInterval')) {
-          setIntFromStringInDoc(
-            doc,
-            ['routing', 'retry', 'max-retry-interval'],
-            values.maxRetryInterval
-          );
-        }
-        if (dirtyFields.has('disableCooling')) {
-          setBooleanInDoc(doc, ['routing', 'cooldown', 'disable-cooling'], values.disableCooling);
-        }
-        if (dirtyFields.has('disableImageGeneration')) {
-          setDisableImageGenerationInDoc(
-            doc,
-            ['multimedia', 'disable-image-generation'],
-            values.disableImageGeneration
-          );
-        }
-        if (dirtyFields.has('gptImage2BaseModel')) {
-          setStringInDoc(doc, ['multimedia', 'gpt-image-2-base-model'], values.gptImage2BaseModel);
-        }
-        if (dirtyFields.has('authAutoRefreshWorkers')) {
-          setIntFromStringInDoc(
-            doc,
-            ['oauth', 'auth-auto-refresh-workers'],
-            values.authAutoRefreshWorkers
-          );
-        }
-        if (dirtyFields.has('wsAuth'))
-          setBooleanInDoc(doc, ['oauth', 'providers', 'aistudio', 'ws-auth'], values.wsAuth);
+        writeScalarSections(doc, REQUEST_SECTIONS, values, dirtyFields);
         if (dirtyFields.has('antigravitySensitiveWords')) {
           ensureMapInDoc(doc, ['oauth', 'providers', 'antigravity']);
           setStringListInDoc(
@@ -1868,137 +1592,7 @@ export function useVisualConfig() {
           }
           deleteIfMapEmpty(doc, ['oauth', 'providers', 'devin']);
         }
-        if (dirtyFields.has('antigravitySignatureCacheEnabled')) {
-          if (
-            docHas(doc, ['oauth', 'providers', 'antigravity', 'signature-cache-enabled']) ||
-            !values.antigravitySignatureCacheEnabled
-          ) {
-            doc.setIn(
-              ['oauth', 'providers', 'antigravity', 'signature-cache-enabled'],
-              values.antigravitySignatureCacheEnabled
-            );
-          }
-        }
-        if (dirtyFields.has('antigravitySignatureBypassStrict')) {
-          setBooleanInDoc(
-            doc,
-            ['oauth', 'providers', 'antigravity', 'signature-bypass-strict'],
-            values.antigravitySignatureBypassStrict
-          );
-        }
-
-        const claudeHeadersDirty =
-          dirtyFields.has('claudeHeaderUserAgent') ||
-          dirtyFields.has('claudeHeaderPackageVersion') ||
-          dirtyFields.has('claudeHeaderRuntimeVersion') ||
-          dirtyFields.has('claudeHeaderOs') ||
-          dirtyFields.has('claudeHeaderArch') ||
-          dirtyFields.has('claudeHeaderTimeout') ||
-          dirtyFields.has('claudeHeaderStabilizeDeviceProfile');
-        if (claudeHeadersDirty) {
-          ensureMapInDoc(doc, ['upstream', 'claude', 'header-defaults']);
-          if (dirtyFields.has('claudeHeaderUserAgent')) {
-            setStringInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'user-agent'],
-              values.claudeHeaderUserAgent
-            );
-          }
-          if (dirtyFields.has('claudeHeaderPackageVersion')) {
-            setStringInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'package-version'],
-              values.claudeHeaderPackageVersion
-            );
-          }
-          if (dirtyFields.has('claudeHeaderRuntimeVersion')) {
-            setStringInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'runtime-version'],
-              values.claudeHeaderRuntimeVersion
-            );
-          }
-          if (dirtyFields.has('claudeHeaderOs')) {
-            setStringInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'os'],
-              values.claudeHeaderOs
-            );
-          }
-          if (dirtyFields.has('claudeHeaderArch')) {
-            setStringInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'arch'],
-              values.claudeHeaderArch
-            );
-          }
-          if (dirtyFields.has('claudeHeaderTimeout')) {
-            setStringInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'timeout'],
-              values.claudeHeaderTimeout
-            );
-          }
-          if (dirtyFields.has('claudeHeaderStabilizeDeviceProfile')) {
-            setBooleanInDoc(
-              doc,
-              ['upstream', 'claude', 'header-defaults', 'stabilize-device-profile'],
-              values.claudeHeaderStabilizeDeviceProfile
-            );
-          }
-          deleteIfMapEmpty(doc, ['upstream', 'claude', 'header-defaults']);
-        }
-
-        const codexHeadersDirty =
-          dirtyFields.has('codexHeaderUserAgent') || dirtyFields.has('codexHeaderBetaFeatures');
-        if (codexHeadersDirty) {
-          ensureMapInDoc(doc, ['oauth', 'providers', 'codex', 'header-defaults']);
-          if (dirtyFields.has('codexHeaderUserAgent')) {
-            setStringInDoc(
-              doc,
-              ['oauth', 'providers', 'codex', 'header-defaults', 'user-agent'],
-              values.codexHeaderUserAgent
-            );
-          }
-          if (dirtyFields.has('codexHeaderBetaFeatures')) {
-            setStringInDoc(
-              doc,
-              ['oauth', 'providers', 'codex', 'header-defaults', 'beta-features'],
-              values.codexHeaderBetaFeatures
-            );
-          }
-          deleteIfMapEmpty(doc, ['oauth', 'providers', 'codex', 'header-defaults']);
-        }
-
-        if (dirtyFields.has('quotaAntigravityCredits')) {
-          ensureMapInDoc(doc, ['oauth', 'providers', 'antigravity']);
-          doc.setIn(
-            ['oauth', 'providers', 'antigravity', 'antigravity-credits'],
-            values.quotaAntigravityCredits
-          );
-        }
-
-        const routingDirty =
-          dirtyFields.has('routingStrategy') ||
-          dirtyFields.has('routingSessionAffinity') ||
-          dirtyFields.has('routingSessionAffinityTTL');
-        if (routingDirty) {
-          ensureMapInDoc(doc, ['routing']);
-          if (dirtyFields.has('routingStrategy')) {
-            doc.setIn(['routing', 'strategy'], values.routingStrategy);
-          }
-          if (dirtyFields.has('routingSessionAffinity')) {
-            setBooleanInDoc(doc, ['routing', 'session-affinity'], values.routingSessionAffinity);
-          }
-          if (dirtyFields.has('routingSessionAffinityTTL')) {
-            setStringInDoc(
-              doc,
-              ['routing', 'session-affinity-ttl'],
-              values.routingSessionAffinityTTL
-            );
-          }
-          deleteIfMapEmpty(doc, ['routing']);
-        }
+        writeScalarSections(doc, PROVIDER_SECTIONS, values, dirtyFields);
 
         const keepaliveSeconds =
           typeof values.streaming?.keepaliveSeconds === 'string'
@@ -2045,41 +1639,16 @@ export function useVisualConfig() {
 
         if (hasPayloadDirtyFields(dirtyFields)) {
           ensureMapInDoc(doc, ['requests', 'payload']);
-          if (dirtyFields.has('payloadDefaultRules')) {
-            syncPayloadRuleSequence(
-              doc,
-              'default',
-              payloadBaseline.payloadDefaultRules,
-              values.payloadDefaultRules,
-              false
-            );
-          }
-          if (dirtyFields.has('payloadDefaultRawRules')) {
-            syncPayloadRuleSequence(
-              doc,
-              'default-raw',
-              payloadBaseline.payloadDefaultRawRules,
-              values.payloadDefaultRawRules,
-              true
-            );
-          }
-          if (dirtyFields.has('payloadOverrideRules')) {
-            syncPayloadRuleSequence(
-              doc,
-              'override',
-              payloadBaseline.payloadOverrideRules,
-              values.payloadOverrideRules,
-              false
-            );
-          }
-          if (dirtyFields.has('payloadOverrideRawRules')) {
-            syncPayloadRuleSequence(
-              doc,
-              'override-raw',
-              payloadBaseline.payloadOverrideRawRules,
-              values.payloadOverrideRawRules,
-              true
-            );
+          for (const [field, section] of PAYLOAD_RULES) {
+            if (dirtyFields.has(field)) {
+              syncPayloadRuleSequence(
+                doc,
+                section,
+                payloadBaseline[field],
+                values[field],
+                section.endsWith('-raw')
+              );
+            }
           }
           if (dirtyFields.has('payloadFilterRules')) {
             syncPayloadFilterSequence(
@@ -2095,8 +1664,8 @@ export function useVisualConfig() {
         if (target === 'server' && rebasedPayload && hasPayloadDirtyFields(dirtyFields)) {
           // The retained AST preserves local lineage, but must never silently replace a
           // list another client changed after recovery (including unknown model fields).
-          const paths = PAYLOAD_DIRTY_FIELDS.flatMap((field, index) =>
-            dirtyFields.has(field) ? [['requests', 'payload', PAYLOAD_SECTIONS[index]]] : []
+          const paths = PAYLOAD_SECTIONS.flatMap(([field, section]) =>
+            dirtyFields.has(field) ? [['requests', 'payload', section]] : []
           );
           assertConfigListsUnchanged(rebasedPayload.serverYaml, draftYaml, currentYaml, paths);
         }

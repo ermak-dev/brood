@@ -246,7 +246,7 @@ export const XAI_CONFIG: QuotaProviderData<XaiQuotaState, XaiBillingSummary> = {
     return withSubscriptionPlan(summary, await requestXaiSubscription(authIndex));
   },
   storeSelector: (state) => state.xaiQuota,
-  storeSetter: 'setXaiQuota',
+  storeSetter: (state) => state.setXaiQuota,
   buildLoadingState: () => ({ status: 'loading', billing: null }),
   buildSuccessState: (billing) => ({ status: 'success', billing }),
   buildErrorState: (message, status) => ({

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Select } from '@/components/ui/Select';
 import {
   IconAlertTriangle,
@@ -837,9 +838,9 @@ export function PluginStorePage() {
           </div>
           <div className={styles.cardTitleBlock}>
             <h2 className={styles.cardTitle}>{getStoreEntryTitle(entry)}</h2>
-            <span className={styles.cardId}>{entry.id}</span>
+            <span className={styles.pluginId}>{entry.id}</span>
           </div>
-          <div className={styles.cardBadges}>
+          <div className={styles.badgeRow}>
             {!isOfficial ? (
               <span className={styles.badgeUntrusted}>
                 <IconAlertTriangle size={11} />
@@ -892,7 +893,7 @@ export function PluginStorePage() {
         ) : null}
 
         {metaItems.length > 0 || installTypeText || platformText ? (
-          <div className={styles.cardMeta}>
+          <div className={styles.pluginMeta}>
             {installTypeText ? (
               <span className={styles.metaItem}>
                 {t('plugin_store.install_type', { type: installTypeText })}
@@ -985,11 +986,10 @@ export function PluginStorePage() {
 
   return (
     <div className={styles.page}>
-      {/* ── Page Header ── */}
-      <div className={styles.pageHeader}>
-        <h1 className={styles.title}>{t('plugin_store.title')}</h1>
-        <p className={styles.description}>{t('plugin_store.description')}</p>
-      </div>
+      <PageHeader
+        title={t('plugin_store.title')}
+        description={t('plugin_store.description')}
+      />
 
       {/* ── Security Banner ── */}
       <div className={styles.securityBanner} role="note">
