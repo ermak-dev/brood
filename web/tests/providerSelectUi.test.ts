@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Select } from '@/components/ui/Select';
 import { ProviderCategoryList } from '@/features/providers/components/ProviderCategoryList';
-import { codexToResource } from '@/features/providers/adapters';
+import { providerKeyToResource } from '@/features/providers/adapters';
 import '@/i18n';
 
 test('Provider advanced editors consistently use the shared Select instead of native menus', () => {
@@ -52,8 +52,8 @@ test('shared Select forwards validation, labels and disabled state to its trigge
 });
 
 test('compact provider navigation shows the selected family and its active count', () => {
-  const active = codexToResource({ apiKey: 'fixture' }, 0);
-  const disabled = codexToResource({ apiKey: 'other', excludedModels: ['*'] }, 1);
+  const active = providerKeyToResource('codex', { apiKey: 'fixture' }, 0);
+  const disabled = providerKeyToResource('codex', { apiKey: 'other', excludedModels: ['*'] }, 1);
   const render = (compact: boolean) =>
     renderToStaticMarkup(
       createElement(ProviderCategoryList, {

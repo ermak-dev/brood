@@ -1,3 +1,4 @@
+import { configApi } from '@/services/api/config';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { apiClient } from '../src/services/api/client';
 import { providersApi, type ProviderFamily } from '../src/services/api/providers';
@@ -210,9 +211,9 @@ describe('v8 provider groups', () => {
       apiKeyEntries: [{ ...row.apiKeyEntries[0], weight: 4 }],
     });
     expect(b.groups()).toEqual([{ ...group, keys: [{ ...group.keys[0], weight: 4 }] }]);
-    let current = (await providersApi.getOpenAIProviders())[0];
+    let current = (await configApi.getConfig()).openaiCompatibility![0];
     await providersApi.updateOpenAIProviderDisabled(999, true, current.source);
-    current = (await providersApi.getOpenAIProviders())[0];
+    current = (await configApi.getConfig()).openaiCompatibility![0];
     await providersApi.deleteOpenAIProvider(999, current.source);
     expect(b.groups()).toEqual([]);
   });
@@ -314,7 +315,7 @@ test('OpenAI credential rotation retains per-key metadata using source identity'
     ],
   };
   const b = backend('openai-compatibility', [group]);
-  const current = (await providersApi.getOpenAIProviders())[0];
+  const current = (await configApi.getConfig()).openaiCompatibility![0];
   await providersApi.updateOpenAIProvider(current.name, 0, {
     ...current,
     apiKeyEntries: [{ ...current.apiKeyEntries[1], apiKey: 'rotated' }, current.apiKeyEntries[0]],
@@ -356,7 +357,7 @@ for (const prepend of [false, true]) {
       keys: [{ 'api-key': 'fixture', 'proxy-url': 'direct', weight: 2, custom: 'keep' }],
     };
     const b = backend('openai-compatibility', [group]);
-    const current = (await providersApi.getOpenAIProviders())[0];
+    const current = (await configApi.getConfig()).openaiCompatibility![0];
     const added = { apiKey: 'fixture', proxyUrl: 'http://proxy.invalid', weight: 3 };
     const entries = [current.apiKeyEntries[0], added];
     await providersApi.updateOpenAIProvider(current.name, 0, {
@@ -381,7 +382,7 @@ test.each([-1, 2, 0.5])(
       keys: [{ 'api-key': 'fixture' }],
     };
     const b = backend('openai-compatibility', [group]);
-    const current = (await providersApi.getOpenAIProviders())[0];
+    const current = (await configApi.getConfig()).openaiCompatibility![0];
     await expect(
       providersApi.updateOpenAIProvider(current.name, 0, {
         ...current,
@@ -396,7 +397,7 @@ test('OpenAI rejects repeated sourceIndex without writing', async () => {
   const b = backend('openai-compatibility', [
     { name: 'compat', 'base-url': 'https://example.invalid', keys: [{ 'api-key': 'fixture' }] },
   ]);
-  const current = (await providersApi.getOpenAIProviders())[0];
+  const current = (await configApi.getConfig()).openaiCompatibility![0];
   await expect(
     providersApi.updateOpenAIProvider(current.name, 0, {
       ...current,
@@ -444,7 +445,7 @@ test('OpenAI group headers retain auth-index while edited credentials drop respo
     keys: [{ 'api-key': 'fixture', 'auth-index': 'response-metadata', custom: 'keep' }],
   };
   const b = backend('openai-compatibility', [group]);
-  const current = (await providersApi.getOpenAIProviders())[0];
+  const current = (await configApi.getConfig()).openaiCompatibility![0];
   await providersApi.updateOpenAIProvider(current.name, 0, {
     ...current,
     headers: { ...current.headers, Other: 'after' },

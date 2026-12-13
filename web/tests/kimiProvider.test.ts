@@ -12,17 +12,16 @@ import {
   KIMI_INTERNATIONAL_AFFILIATE_URL,
   KIMI_LEGACY_OPENAI_BASE_URL,
   KIMI_OPENAI_BASE_URL,
-  buildKimiRaw,
   getKimiAffiliateUrl,
   getKimiProtocolUrls,
-  isKimiClaudeProvider,
-  isKimiCodexProvider,
-  isKimiOpenAIProvider,
   resolveKimiBaseUrl,
 } from '../src/features/providers/kimi';
 import { PROVIDER_LOGOS } from '../src/features/providers/brandLogos';
 import { PROVIDER_BRAND_ORDER } from '../src/features/providers/descriptors';
-import { getSponsorProviderDefinition } from '../src/features/providers/sponsorDefinitions';
+import {
+  classifySponsors,
+  getSponsorProviderDefinition,
+} from '../src/features/providers/sponsorDefinitions';
 import { apiCallApi } from '../src/services/api/apiCall';
 import { modelsApi } from '../src/services/api/models';
 
@@ -52,11 +51,7 @@ describe('Kimi provider', () => {
     expect(buildCodexResponsesEndpoint(KIMI_OPENAI_BASE_URL)).toBe(
       'https://api.moonshot.ai/v1/responses'
     );
-    expect(getSponsorProviderDefinition('kimi').protocols).toEqual([
-      'openai',
-      'claude',
-      'codex',
-    ]);
+    expect(getSponsorProviderDefinition('kimi').protocols).toEqual(['openai', 'claude', 'codex']);
   });
 
   test('offers overseas and domestic URLs and maps the domestic protocol endpoints', () => {
@@ -111,47 +106,34 @@ describe('Kimi provider', () => {
   });
 
   test('recognizes Kimi configs only by supported protocol endpoint', () => {
-    expect(
-      isKimiOpenAIProvider({
-        name: 'Kimi',
-        baseUrl: 'https://custom.example.com',
-      })
-    ).toBeFalse();
-    expect(
-      isKimiOpenAIProvider({
-        name: 'moonshot',
-        baseUrl: `${KIMI_OPENAI_BASE_URL}/`,
-      })
-    ).toBeTrue();
-    expect(
-      isKimiOpenAIProvider({
-        name: 'legacy-moonshot',
-        baseUrl: KIMI_LEGACY_OPENAI_BASE_URL,
-      })
-    ).toBeTrue();
-    expect(
-      isKimiOpenAIProvider({
-        name: 'domestic-moonshot',
-        baseUrl: KIMI_DOMESTIC_OPENAI_BASE_URL,
-      })
-    ).toBeTrue();
-    expect(
-      isKimiClaudeProvider({ apiKey: 'sk-test', baseUrl: KIMI_ANTHROPIC_BASE_URL })
-    ).toBeTrue();
-    expect(
-      isKimiClaudeProvider({ apiKey: 'sk-test', baseUrl: KIMI_DOMESTIC_ANTHROPIC_BASE_URL })
-    ).toBeTrue();
-    expect(isKimiCodexProvider({ apiKey: 'sk-test', baseUrl: KIMI_OPENAI_BASE_URL })).toBeTrue();
-    expect(
-      isKimiCodexProvider({ apiKey: 'sk-test', baseUrl: KIMI_DOMESTIC_OPENAI_BASE_URL })
-    ).toBeTrue();
+    const { sponsors, generic } = classifySponsors({
+      openaiCompatibility: [
+        { name: 'Kimi', baseUrl: 'https://custom.example.com', apiKeyEntries: [] },
+        { name: 'moonshot', baseUrl: `${KIMI_OPENAI_BASE_URL}/`, apiKeyEntries: [] },
+        { name: 'legacy-moonshot', baseUrl: KIMI_LEGACY_OPENAI_BASE_URL, apiKeyEntries: [] },
+        { name: 'domestic-moonshot', baseUrl: KIMI_DOMESTIC_OPENAI_BASE_URL, apiKeyEntries: [] },
+      ],
+      claudeApiKeys: [KIMI_ANTHROPIC_BASE_URL, KIMI_DOMESTIC_ANTHROPIC_BASE_URL].map((baseUrl) => ({
+        apiKey: 'fixture',
+        baseUrl,
+      })),
+      codexApiKeys: [
+        KIMI_OPENAI_BASE_URL,
+        KIMI_DOMESTIC_OPENAI_BASE_URL,
+        KIMI_LEGACY_OPENAI_BASE_URL,
+      ].map((baseUrl) => ({ apiKey: 'fixture', baseUrl })),
+    });
+    expect(generic.openai.map((item) => item.index)).toEqual([0]);
+    expect(sponsors.kimi.openai.map((item) => item.index)).toEqual([1, 2, 3]);
+    expect(sponsors.kimi.claude.map((item) => item.index)).toEqual([0, 1]);
+    expect(sponsors.kimi.codex.map((item) => item.index)).toEqual([0, 1]);
   });
 
   test('aggregates only the Kimi OpenAI-compatible, Claude, and Responses configs', () => {
-    const raw = buildKimiRaw({
+    const raw = classifySponsors({
       openaiCompatibility: [
-        { name: 'kimi', baseUrl: KIMI_OPENAI_BASE_URL },
-        { name: 'other', baseUrl: 'https://example.com' },
+        { name: 'kimi', baseUrl: KIMI_OPENAI_BASE_URL, apiKeyEntries: [] },
+        { name: 'other', baseUrl: 'https://example.com', apiKeyEntries: [] },
       ],
       claudeApiKeys: [
         { apiKey: 'kimi-key', baseUrl: KIMI_ANTHROPIC_BASE_URL },
@@ -161,7 +143,7 @@ describe('Kimi provider', () => {
         { apiKey: 'kimi-response-key', baseUrl: KIMI_OPENAI_BASE_URL },
         { apiKey: 'other-response-key', baseUrl: 'https://example.com/v1' },
       ],
-    });
+    }).sponsors.kimi;
 
     expect(raw.openai.map((item) => item.index)).toEqual([0]);
     expect(raw.claude.map((item) => item.index)).toEqual([0]);

@@ -18,10 +18,35 @@ describe('v8 configuration cache', () => {
     };
     spyOn(configApi, 'getConfig').mockResolvedValue({ raw, requestLog: false });
     await useConfigStore.getState().fetchConfig();
-    useConfigStore.getState().updateConfigValue('request-log', true);
+    useConfigStore.getState().patchConfig('requestLog', true);
     expect(useConfigStore.getState().config?.requestLog).toBe(true);
     expect(useConfigStore.getState().config?.raw).toEqual(raw);
     expect(useConfigStore.getState().isCacheValid()).toBe(false);
+  });
+
+  test('invalidation keeps the snapshot but detaches pending reads, reset removes it', async () => {
+    const store = useConfigStore.getState();
+    const pending = Promise.withResolvers<Config>();
+    const initial = { requestLog: false };
+    const current = { requestLog: true };
+    const mock = spyOn(configApi, 'getConfig')
+      .mockResolvedValueOnce(initial)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(current);
+    await store.fetchConfig();
+    const old = store.fetchConfig(true);
+    store.invalidateCache();
+    expect(store.isCacheValid()).toBe(false);
+    expect(useConfigStore.getState().config).toBe(initial);
+    await Promise.all([store.fetchConfig(), store.fetchConfig(true)]);
+    pending.resolve(initial);
+    await old;
+    expect(mock).toHaveBeenCalledTimes(3);
+    expect(await store.fetchConfig()).toBe(current);
+    expect(useConfigStore.getState().config).toBe(current);
+    store.clearCache();
+    expect(useConfigStore.getState().config).toBeNull();
+    expect(store.isCacheValid()).toBe(false);
   });
 
   test('an old connection cannot publish over a new v8 document', async () => {

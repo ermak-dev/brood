@@ -1,3 +1,4 @@
+import type { Config } from '@/types';
 import {
   APIKEY_FUN_AFFILIATE_URL,
   APIKEY_FUN_BASE_URL_OPTIONS,
@@ -29,6 +30,8 @@ import {
 import {
   KIMI_BASE_URL_OPTIONS,
   KIMI_DISPLAY_NAME,
+  KIMI_LEGACY_OPENAI_BASE_URL,
+  KIMI_DOMESTIC_BASE_URL,
   KIMI_PROTOCOL_LABELS,
   KIMI_PROVIDER_NAME,
   getKimiProtocolUrls,
@@ -69,6 +72,7 @@ export interface SponsorProviderDefinition {
   protocolLabels: readonly string[];
   defaultProtocol: SponsorProtocol;
   baseUrlOptions: readonly SponsorBaseUrlOption[];
+  openaiAliases?: readonly string[];
   supportsUsageCheck: boolean;
   resolveBaseUrl: (value: string | undefined | null) => string;
   getProtocolUrls: (value: string | undefined | null) => SponsorProtocolUrls;
@@ -123,6 +127,7 @@ const SPONSOR_DEFINITIONS: Record<SponsorProviderBrand, SponsorProviderDefinitio
     protocolLabels: KIMI_PROTOCOL_LABELS,
     defaultProtocol: 'openai',
     baseUrlOptions: KIMI_BASE_URL_OPTIONS,
+    openaiAliases: [KIMI_LEGACY_OPENAI_BASE_URL, KIMI_DOMESTIC_BASE_URL],
     supportsUsageCheck: false,
     resolveBaseUrl: resolveKimiBaseUrl,
     getProtocolUrls: getKimiProtocolUrls,
@@ -130,10 +135,73 @@ const SPONSOR_DEFINITIONS: Record<SponsorProviderBrand, SponsorProviderDefinitio
 };
 
 export const isMultiProtocolSponsorBrand = (brand: ProviderBrand): brand is SponsorProviderBrand =>
-  brand === 'apikeyFun' ||
-  brand === 'fennoAI' ||
-  brand === 'qiniuCloud' ||
-  brand === 'kimi';
+  Object.prototype.hasOwnProperty.call(SPONSOR_DEFINITIONS, brand);
+
+export const sponsorKeyFamilies = ['gemini', 'codex', 'claude'] as const;
+
+export const isSponsorKeyFamily = (
+  brand: ProviderBrand
+): brand is (typeof sponsorKeyFamilies)[number] =>
+  sponsorKeyFamilies.some((family) => family === brand);
+
+const normalizeEndpoint = (url?: string) =>
+  String(url ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, '');
+
+const endpointFields = {
+  openai: 'openaiBaseUrl',
+  codex: 'codexBaseUrl',
+  claude: 'anthropicBaseUrl',
+  gemini: 'geminiBaseUrl',
+} as const;
+
+const matchesEndpoint = (
+  definition: SponsorProviderDefinition,
+  protocol: SponsorProtocol,
+  url: string
+) => {
+  if (!url || !definition.protocols.includes(protocol)) return false;
+  if (
+    protocol === 'openai' &&
+    definition.openaiAliases?.some((alias) => normalizeEndpoint(alias) === url)
+  )
+    return true;
+  return definition.baseUrlOptions.some(
+    (option) => normalizeEndpoint(option[endpointFields[protocol]]) === url
+  );
+};
+
+const emptyRaw = (): SponsorProviderRaw => ({ openai: [], claude: [], codex: [], gemini: [] });
+
+export function classifySponsors(config: Config) {
+  const sponsors: Record<SponsorProviderBrand, SponsorProviderRaw> = {
+    apikeyFun: emptyRaw(),
+    fennoAI: emptyRaw(),
+    qiniuCloud: emptyRaw(),
+    kimi: emptyRaw(),
+  };
+  const generic = emptyRaw();
+  const definitions = Object.values(SPONSOR_DEFINITIONS);
+  // Совпадения не исключают друг друга. В обычной группе остаются только строки без совпадений.
+  const targets = (protocol: SponsorProtocol, baseUrl?: string) => {
+    const url = normalizeEndpoint(baseUrl);
+    const matches = definitions.filter((definition) => matchesEndpoint(definition, protocol, url));
+    return matches.length ? matches.map(({ brand }) => sponsors[brand]) : [generic];
+  };
+  config.openaiCompatibility?.forEach((item, index) => {
+    for (const raw of targets('openai', item.baseUrl)) {
+      raw.openai.push({ config: item, index: item.sourceIndex ?? index });
+    }
+  });
+  for (const family of sponsorKeyFamilies) {
+    config[`${family}ApiKeys`]?.forEach((item, index) => {
+      for (const raw of targets(family, item.baseUrl)) raw[family].push({ config: item, index });
+    });
+  }
+  return { sponsors, generic };
+}
 
 export const isSponsorResource = (
   resource: ProviderResource
