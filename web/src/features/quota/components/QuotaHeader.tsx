@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { IconRefreshCw } from '@/components/ui/icons';
 import { useCountUp } from '@/hooks/motion';
-import styles from './QuotaHeader.module.scss';
+import { PageHeader } from '@/components/ui/PageHeader';
+import styles from '@/components/ui/PageHeader.module.scss';
 
 export type QuotaHeaderProps = {
   totalCount: number;
@@ -27,44 +28,32 @@ export function QuotaHeader(props: QuotaHeaderProps) {
   const displayLoadedCount = useCountUp(loadedCount);
 
   return (
-    <header className={styles.header}>
-      <div className={styles.copy}>
-        <h1 className={styles.title} data-reveal>
-          {t('quota_management.title')}
-        </h1>
-        <p className={styles.meta} data-reveal>
-          <span className={styles.metaTotal}>
-            {t('quota_management.meta_credentials', { count: totalCount })}
+    <PageHeader
+      title={t('quota_management.title')}
+      meta={[
+        t('quota_management.meta_credentials', { count: totalCount }),
+        <span key="loaded" className={loadedCount > 0 ? styles.metaGood : styles.metaMuted}>
+          {t('quota_management.meta_loaded', { count: displayLoadedCount })}
+        </span>,
+        attentionCount > 0 && (
+          <span key="attention" className={styles.metaProblem}>
+            {t('quota_management.meta_attention', { count: attentionCount })}
           </span>
-          <span className={styles.metaDot} aria-hidden="true">
-            ·
-          </span>
-          <span className={loadedCount > 0 ? styles.metaLoaded : styles.metaMuted}>
-            {t('quota_management.meta_loaded', { count: displayLoadedCount })}
-          </span>
-          {attentionCount > 0 && (
-            <>
-              <span className={styles.metaDot} aria-hidden="true">
-                ·
-              </span>
-              <span className={styles.metaAttention}>
-                {t('quota_management.meta_attention', { count: attentionCount })}
-              </span>
-            </>
-          )}
-        </p>
-      </div>
-      <div className={styles.actions} data-reveal>
-        <button
-          type="button"
-          className={styles.primaryAction}
-          onClick={onRefreshAll}
-          disabled={disableControls || refreshing}
-        >
-          <IconRefreshCw size={14} className={refreshing ? styles.spinning : undefined} />
-          {t('quota_management.refresh_all_credentials')}
-        </button>
-      </div>
-    </header>
+        ),
+      ]}
+      actions={
+        <>
+          <button
+            type="button"
+            className={styles.primaryAction}
+            onClick={onRefreshAll}
+            disabled={disableControls || refreshing}
+          >
+            <IconRefreshCw size={14} className={refreshing ? styles.spinning : undefined} />
+            {t('quota_management.refresh_all_credentials')}
+          </button>
+        </>
+      }
+    />
   );
 }

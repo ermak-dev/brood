@@ -43,7 +43,6 @@ const connect = (): void => {
 };
 useAuthStore.setState({
   isAuthenticated: scenarioName === 'signed-in',
-  managementKey: '',
   restoreSession: async () => {
     await restore;
     if (scenarioName === 'sign-in') return false;

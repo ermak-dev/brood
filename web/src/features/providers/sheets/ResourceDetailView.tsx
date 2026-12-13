@@ -2,15 +2,14 @@ import { useTranslation } from 'react-i18next';
 import { Collapsible } from '@/components/ui/Collapsible';
 import { IconCheck, IconX } from '@/components/ui/icons';
 import { getProviderTotalStats, type ProviderRecentUsageMap } from '@/components/providers/utils';
-import type { OpenAIProviderConfig } from '@/types';
 import { maskApiKey } from '@/utils/format';
 import {
   getSponsorProviderDefinition,
-  isMultiProtocolSponsorBrand,
+  isSponsorResource,
   sponsorProtocolI18nKey,
   sponsorProtocolUrl,
 } from '../sponsorDefinitions';
-import type { ProviderResource, SponsorProviderRaw } from '../types';
+import type { ProviderResource } from '../types';
 import styles from './forms/sharedForm.module.scss';
 
 interface ResourceDetailViewProps {
@@ -27,9 +26,9 @@ const sponsorProtocolEntryKey = (protocol: string): string => {
 export function ResourceDetailView({ resource, usageByProvider }: ResourceDetailViewProps) {
   const { t } = useTranslation();
 
-  if (isMultiProtocolSponsorBrand(resource.brand)) {
+  if (isSponsorResource(resource)) {
     const definition = getSponsorProviderDefinition(resource.brand);
-    const raw = resource.raw as SponsorProviderRaw;
+    const raw = resource.raw;
     const openaiKeyCount = raw.openai.reduce(
       (count, item) => count + (item.config.apiKeyEntries?.length ?? 0),
       0
@@ -116,8 +115,7 @@ export function ResourceDetailView({ resource, usageByProvider }: ResourceDetail
     ['apiKeyEntries', String(resource.apiKeyEntryCount)],
   ];
 
-  const openaiConfig =
-    resource.brand === 'openaiCompatibility' ? (resource.raw as OpenAIProviderConfig) : null;
+  const openaiConfig = resource.brand === 'openaiCompatibility' ? resource.raw : null;
   const apiKeyEntries = openaiConfig?.apiKeyEntries ?? [];
 
   return (

@@ -16,19 +16,15 @@ export class BroodAuthError extends Error {
   }
 }
 
+function authError(status: number, body: Record<string, unknown>) {
+  const reason = typeof body.detail === 'string' ? body.detail : body.error;
+  return new BroodAuthError(status, typeof reason === 'string' ? reason : `HTTP ${status}`);
+}
+
 export async function getSession(): Promise<BroodSession> {
   const response = await fetch('/api/auth/session', { credentials: 'same-origin' });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) {
-    throw new BroodAuthError(
-      response.status,
-      typeof body.detail === 'string'
-        ? body.detail
-        : typeof body.error === 'string'
-          ? body.error
-          : `HTTP ${response.status}`
-    );
-  }
+  if (!response.ok) throw authError(response.status, body);
   const user = body.user as Record<string, unknown> | undefined;
   return {
     authenticated: body.authenticated === true,
@@ -46,14 +42,7 @@ async function post(url: string, payload: unknown): Promise<void> {
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    throw new BroodAuthError(
-      response.status,
-      typeof body.detail === 'string'
-        ? body.detail
-        : typeof body.error === 'string'
-          ? body.error
-          : `HTTP ${response.status}`
-    );
+    throw authError(response.status, body);
   }
 }
 

@@ -7,8 +7,7 @@ import { useTranslation } from 'react-i18next';
 import type { KimiQuotaState } from '@/types';
 import { buildResetDisplay, formatKimiResetHint } from '@/utils/quota';
 import { useNow } from '@/hooks/useNow';
-import { QuotaMeter } from '../../components/QuotaMeter';
-import { QuotaResetLabel } from '../../components/QuotaResetLabel';
+import { QuotaWindowRow } from '../../components/QuotaWindowRow';
 import { collectQuotaRowInstants, pickUrgentRowId } from '../../resetSchedule';
 import type { QuotaBodyProps } from '../../types';
 
@@ -37,7 +36,6 @@ export function KimiQuotaBody({ quota, classes }: QuotaBodyProps<KimiQuotaState>
             : used > 0
               ? 0
               : null;
-        const percentLabel = remaining === null ? '--' : `${remaining}%`;
         const rowLabel = row.labelKey
           ? t(row.labelKey, (row.labelParams ?? {}) as Record<string, string | number>)
           : (row.label ?? '');
@@ -47,25 +45,16 @@ export function KimiQuotaBody({ quota, classes }: QuotaBodyProps<KimiQuotaState>
           now,
           i18n.resolvedLanguage
         );
-        const soon = row.id === soonestRowId;
-
         return (
-          <div
+          <QuotaWindowRow
             key={row.id}
-            className={classes.quotaRow}
-            title={soon ? t('quota_management.soonest_row_hint') : undefined}
-          >
-            <div className={classes.quotaRowHeader}>
-              <span className={classes.quotaModel}>{rowLabel}</span>
-              <div className={classes.quotaMeta}>
-                <span className={classes.quotaPercent}>{percentLabel}</span>
-                {resetDisplay && (
-                  <QuotaResetLabel display={resetDisplay} classes={classes} soon={soon} />
-                )}
-              </div>
-            </div>
-            <QuotaMeter percent={remaining} classes={classes} index={index} />
-          </div>
+            label={rowLabel}
+            reset={resetDisplay}
+            soon={row.id === soonestRowId}
+            percent={remaining}
+            classes={classes}
+            index={index}
+          />
         );
       })}
     </>

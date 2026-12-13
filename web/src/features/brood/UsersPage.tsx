@@ -256,7 +256,7 @@ export function UsersPage() {
   // session: the panel re-reads it after every mutation.
   const refresh = async () => {
     await users.refresh();
-    await useAuthStore.getState().checkAuth();
+    await useAuthStore.getState().restoreSession();
   };
   const roleLabel = (user: User) =>
     t(user.is_admin ? 'brood.users.administrator' : 'brood.users.user');

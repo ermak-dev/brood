@@ -93,7 +93,7 @@ describe('Go web sessions', () => {
     expect(useAuthStore.getState().isAuthenticated).toBe(true);
     expect(useAuthStore.getState().isSuperuser).toBe(false);
     expect(useAuthStore.getState().username).toBe('alice');
-    expect(useAuthStore.getState().managementKey).toBe('');
+    expect(useAuthStore.getState()).not.toHaveProperty('managementKey');
   });
 
   test('an administrator can sign in without a configured LLM backend', async () => {
@@ -123,9 +123,27 @@ describe('Go web sessions', () => {
     expect(useAuthStore.getState().isSuperuser).toBe(true);
   });
 
+  test('isolates repeated logins and role changes on the same origin', async () => {
+    const auth = useAuthStore.getState;
+    const credentials = { username: 'alice', password: 'secret' };
+    await auth().login(credentials);
+    const first = auth().sessionRevision;
+    expect(first).toBeNumber();
+    await auth().restoreSession();
+    expect(auth().sessionRevision).toBe(first);
+    const client = apiClient.getConnectionRevision();
+    admin = true;
+    await auth().restoreSession();
+    expect(auth().sessionRevision).not.toBe(first);
+    expect(apiClient.getConnectionRevision()).not.toBe(client);
+    const elevated = auth().sessionRevision;
+    await auth().login(credentials);
+    expect(auth().sessionRevision).not.toBe(elevated);
+  });
+
   test('missing session does not reuse old admin state', async () => {
     useAuthStore.setState({ isAuthenticated: true, isSuperuser: true, username: 'previous' });
-    expect(await useAuthStore.getState().checkAuth()).toBe(false);
+    expect(await useAuthStore.getState().restoreSession()).toBe(false);
     expect(useAuthStore.getState().isSuperuser).toBe(false);
     expect(useAuthStore.getState().username).toBe('');
   });

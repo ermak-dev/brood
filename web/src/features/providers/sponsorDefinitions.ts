@@ -36,6 +36,7 @@ import {
 } from './kimi';
 import type {
   ProviderBrand,
+  ProviderResource,
   SponsorProtocol,
   SponsorProviderBrand,
   SponsorProviderRaw,
@@ -133,6 +134,11 @@ export const isMultiProtocolSponsorBrand = (brand: ProviderBrand): brand is Spon
   brand === 'fennoAI' ||
   brand === 'qiniuCloud' ||
   brand === 'kimi';
+
+export const isSponsorResource = (
+  resource: ProviderResource
+): resource is Extract<ProviderResource, { brand: SponsorProviderBrand }> =>
+  isMultiProtocolSponsorBrand(resource.brand);
 
 export type SponsorAggregationConflict = 'multiple-configs' | 'multiple-openai-keys';
 

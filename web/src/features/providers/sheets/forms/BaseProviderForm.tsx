@@ -18,7 +18,8 @@ import {
   type ExcludedModelsCatalogState,
 } from '@/components/excludedModels';
 import { hasDisableAllModelsRule } from '@/components/providers/utils';
-import type { GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
+import type { ProviderKeyConfig } from '@/types';
+import { isSponsorResource } from '../../sponsorDefinitions';
 import type { ModelInfo } from '@/utils/models';
 import { PROVIDER_DESCRIPTORS } from '../../descriptors';
 import { mergeDiscoveredModels } from '../../modelEntries';
@@ -81,7 +82,7 @@ function buildInitialForm(
   resource: ProviderResource | null,
   mode: 'create' | 'edit'
 ): ProviderEntryFormInput {
-  if (mode === 'create' || !resource) {
+  if (mode === 'create' || !resource || isSponsorResource(resource)) {
     return {
       apiKey: '',
       name: '',
@@ -115,9 +116,8 @@ function buildInitialForm(
     };
   }
 
-  const raw = resource.raw;
-  if (brand === 'openaiCompatibility') {
-    const cfg = raw as OpenAIProviderConfig;
+  if (resource.brand === 'openaiCompatibility') {
+    const cfg = resource.raw;
     return {
       apiKey: '',
       name: cfg.name ?? '',
@@ -158,7 +158,7 @@ function buildInitialForm(
     };
   }
 
-  const cfg = raw as GeminiKeyConfig & ProviderKeyConfig;
+  const cfg: ProviderKeyConfig = resource.raw;
   const disabled = hasDisableAllModelsRule(cfg.excludedModels);
   const excludedList = stripDisableAllRule(cfg.excludedModels);
   return {
@@ -191,21 +191,16 @@ function buildInitialForm(
       ? Object.entries(cfg.headers).map(([k, v]) => ({ key: k, value: String(v) }))
       : [emptyHeader()],
     excludedModelsText: excludedList.join('\n'),
-    websockets:
-      brand === 'codex' || brand === 'xai'
-        ? (cfg as ProviderKeyConfig).websockets === true
-        : undefined,
+    websockets: brand === 'codex' || brand === 'xai' ? cfg.websockets === true : undefined,
     cloak: isClaudeLikeBrand(brand)
       ? {
-          mode: (cfg as ProviderKeyConfig).cloak?.mode ?? '',
-          strictMode: (cfg as ProviderKeyConfig).cloak?.strictMode === true,
-          sensitiveWordsText: (cfg as ProviderKeyConfig).cloak?.sensitiveWords?.join('\n') ?? '',
-          cacheUserId: (cfg as ProviderKeyConfig).cloak?.cacheUserId === true,
+          mode: cfg.cloak?.mode ?? '',
+          strictMode: cfg.cloak?.strictMode === true,
+          sensitiveWordsText: cfg.cloak?.sensitiveWords?.join('\n') ?? '',
+          cacheUserId: cfg.cloak?.cacheUserId === true,
         }
       : undefined,
-    fingerprintProfile: isClaudeLikeBrand(brand)
-      ? ((cfg as ProviderKeyConfig).fingerprintProfile ?? '')
-      : undefined,
+    fingerprintProfile: isClaudeLikeBrand(brand) ? (cfg.fingerprintProfile ?? '') : undefined,
     testModel:
       brand === 'codex' ||
       brand === 'meta' ||
@@ -233,9 +228,7 @@ export function BaseProviderForm({
   const [form, setForm] = useState<ProviderEntryFormInput>(() =>
     buildInitialForm(brand, resource, mode)
   );
-  const [initialFormSignature] = useState<string>(() =>
-    JSON.stringify(buildInitialForm(brand, resource, mode))
-  );
+  const [initialFormSignature] = useState<string>(() => JSON.stringify(form));
   const [error, setError] = useState<string | null>(null);
   const [showSingleApiKey, setShowSingleApiKey] = useState(false);
 
@@ -248,16 +241,10 @@ export function BaseProviderForm({
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
-  const fallbackApiKey = useMemo(() => {
-    if (mode !== 'edit' || !resource) return '';
-    if (brand === 'openaiCompatibility') return '';
-    return (resource.raw as { apiKey?: string } | undefined)?.apiKey ?? '';
-  }, [brand, mode, resource]);
-
-  const fallbackAuthIndex = useMemo(() => {
-    if (mode !== 'edit' || !resource) return '';
-    return (resource.raw as { authIndex?: string } | undefined)?.authIndex ?? '';
-  }, [mode, resource]);
+  const editing = mode === 'edit' && resource && !isSponsorResource(resource) ? resource : null;
+  const fallbackApiKey =
+    editing && editing.brand !== 'openaiCompatibility' ? editing.raw.apiKey : '';
+  const fallbackAuthIndex = editing?.raw.authIndex ?? '';
 
   const connectivityMessages = useMemo<ConnectivityErrorMessages>(
     () => ({

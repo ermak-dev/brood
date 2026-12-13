@@ -143,3 +143,24 @@ test('captured SIWC transport keeps original credentials and suppresses stale ev
   await expect(captured.delete('/oauth/session', { adapter: unauthorized })).rejects.toThrow();
   expect(events).toEqual([]);
 });
+
+test('a delayed 401 cannot log out the next session at the same origin', async () => {
+  const events: string[] = [];
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { dispatchEvent: (event: Event) => events.push(event.type) },
+  });
+  const origin = 'https://brood.invalid';
+  apiClient.startSession(origin);
+  const unauthorized: AxiosAdapter = async (config) => {
+    throw { isAxiosError: true, message: 'Unauthorized', config, response: { status: 401 } };
+  };
+  const stale: AxiosAdapter = (config) => {
+    apiClient.startSession(origin);
+    return unauthorized(config);
+  };
+  await expect(apiClient.get('/config', { adapter: stale })).rejects.toThrow();
+  expect(events).toEqual([]);
+  await expect(apiClient.get('/config', { adapter: unauthorized })).rejects.toThrow();
+  expect(events).toEqual(['unauthorized']);
+});

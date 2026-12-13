@@ -50,7 +50,7 @@ describe('provider credential weight normalization', () => {
       return undefined;
     }) as typeof apiClient.put;
 
-    await providersApi.updateVertexConfig('vertex-key', 'https://vertex.example', {
+    await providersApi.updateKey('vertex', 'vertex-key', 'https://vertex.example', {
       apiKey: 'vertex-key',
       baseUrl: 'https://vertex.example',
       weight: undefined,

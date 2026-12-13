@@ -216,6 +216,7 @@ export type ProviderFamily =
   | 'claude'
   | 'vertex'
   | 'openai-compatibility';
+type KeyFamily = Exclude<ProviderFamily, 'openai-compatibility'>;
 type KeyConfig = ProviderKeyConfig | GeminiKeyConfig;
 const equal = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
@@ -252,7 +253,7 @@ const getGroups = async (family: ProviderFamily) => {
   const current = useAuthStore.getState();
   if (
     session.apiBase !== current.apiBase ||
-    session.managementKey !== current.managementKey ||
+    session.sessionRevision !== current.sessionRevision ||
     session.isAuthenticated !== current.isAuthenticated
   )
     throw conflict();
@@ -272,8 +273,9 @@ const cleanModelTestFields = (value: Record<string, unknown>) => {
     models: value.models.map((model) => (isRecord(model) ? removeTestModel(model) : model)),
   };
 };
-const putGroups = (family: ProviderFamily, groups: Record<string, unknown>[]) =>
-  apiClient.put(
+const putGroups = async (family: ProviderFamily, groups: Record<string, unknown>[]) => {
+  const assertConnection = guardConfigConnection();
+  await apiClient.put(
     `/config/api-keys/${family}`,
     groups.map((group) => ({
       ...cleanModelTestFields(family === 'openai-compatibility' ? removeTestModel(group) : group),
@@ -282,6 +284,8 @@ const putGroups = (family: ProviderFamily, groups: Record<string, unknown>[]) =>
       ),
     }))
   );
+  assertConnection();
+};
 
 /** Locate by persisted snapshot, never by flattened row index. Refuse ambiguous duplicates. */
 export const locateProviderGroup = (
@@ -426,7 +430,7 @@ const findKeySource = (
   if (matches.length !== 1 || !matches[0].source) throw conflict();
   return matches[0].source;
 };
-const createKey = async (family: ProviderFamily, config: KeyConfig) => {
+const createKey = async (family: KeyFamily, config: KeyConfig) => {
   const groups = await getGroups(family);
   const payload = keySerializer(family)(config);
   const baseUrl = payload['base-url'];
@@ -440,7 +444,7 @@ const createKey = async (family: ProviderFamily, config: KeyConfig) => {
   ]);
 };
 const updateKey = async (
-  family: ProviderFamily,
+  family: KeyFamily,
   apiKey: string,
   baseUrl: string | undefined,
   config: KeyConfig
@@ -490,7 +494,7 @@ const updateKey = async (
   await putGroups(family, groups);
 };
 const deleteKey = async (
-  family: ProviderFamily,
+  family: KeyFamily,
   apiKey: string,
   baseUrl?: string,
   expected?: ProviderSource
@@ -515,44 +519,9 @@ const findOpenAISource = (groups: Record<string, unknown>[], source?: ProviderSo
 };
 
 export const providersApi = {
-  createGeminiKey: (config: GeminiKeyConfig) => createKey('gemini', config),
-  updateGeminiKey: (apiKey: string, baseUrl: string | undefined, config: GeminiKeyConfig) =>
-    updateKey('gemini', apiKey, baseUrl, config),
-  deleteGeminiKey: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('gemini', apiKey, baseUrl, source),
-  createInteractionsKey: (config: GeminiKeyConfig) => createKey('interactions', config),
-  updateInteractionsKey: (apiKey: string, baseUrl: string | undefined, config: GeminiKeyConfig) =>
-    updateKey('interactions', apiKey, baseUrl, config),
-  deleteInteractionsKey: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('interactions', apiKey, baseUrl, source),
-  createCodexConfig: (config: ProviderKeyConfig) => createKey('codex', config),
-  updateCodexConfig: (apiKey: string, baseUrl: string | undefined, config: ProviderKeyConfig) =>
-    updateKey('codex', apiKey, baseUrl, config),
-  deleteCodexConfig: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('codex', apiKey, baseUrl, source),
-  createMetaConfig: (config: ProviderKeyConfig) => createKey('meta', config),
-  updateMetaConfig: (apiKey: string, baseUrl: string | undefined, config: ProviderKeyConfig) =>
-    updateKey('meta', apiKey, baseUrl, config),
-  deleteMetaConfig: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('meta', apiKey, baseUrl, source),
-  createXAIConfig: (config: ProviderKeyConfig) => createKey('xai', config),
-  updateXAIConfig: (apiKey: string, baseUrl: string | undefined, config: ProviderKeyConfig) =>
-    updateKey('xai', apiKey, baseUrl, config),
-  deleteXAIConfig: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('xai', apiKey, baseUrl, source),
-  createClaudeConfig: (config: ProviderKeyConfig) => createKey('claude', config),
-  updateClaudeConfig: (apiKey: string, baseUrl: string | undefined, config: ProviderKeyConfig) =>
-    updateKey('claude', apiKey, baseUrl, config),
-  deleteClaudeConfig: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('claude', apiKey, baseUrl, source),
-  createVertexConfig: (config: ProviderKeyConfig) => createKey('vertex', config),
-  updateVertexConfig: (apiKey: string, baseUrl: string | undefined, config: ProviderKeyConfig) =>
-    updateKey('vertex', apiKey, baseUrl, config),
-  deleteVertexConfig: (apiKey: string, baseUrl?: string, source?: ProviderSource) =>
-    deleteKey('vertex', apiKey, baseUrl, source),
-  async getMetaConfigs() {
-    return normalizeProviderGroups(await getGroups('meta')) as ProviderKeyConfig[];
-  },
+  createKey,
+  updateKey,
+  deleteKey,
   async getVertexConfigs() {
     return normalizeProviderGroups(await getGroups('vertex')) as ProviderKeyConfig[];
   },

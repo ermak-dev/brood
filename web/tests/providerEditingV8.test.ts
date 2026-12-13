@@ -32,27 +32,26 @@ const key = (group: Record<string, unknown>) => (group.keys as Record<string, un
 const openai = (group: Record<string, unknown>) =>
   (normalizeProviderGroups([group], true) as OpenAIProviderConfig[])[0];
 
-const keyApis = [
-  ['gemini', providersApi.updateGeminiKey],
-  ['interactions', providersApi.updateInteractionsKey],
-  ['codex', providersApi.updateCodexConfig],
-  ['meta', providersApi.updateMetaConfig],
-  ['xai', providersApi.updateXAIConfig],
-  ['claude', providersApi.updateClaudeConfig],
-] as const;
+const keyApis = ['gemini', 'interactions', 'codex', 'meta', 'xai', 'claude'] as const;
 
 describe('v8 cooling overrides', () => {
-  for (const [family, update] of keyApis) {
+  for (const family of keyApis) {
     test(`${family} persists explicit false instead of inheriting disabled global cooling`, async () => {
       const b = backend(family, {
         name: 'fixture',
         keys: [{ 'api-key': 'fixture-key', 'disable-cooling': true }],
       });
       const config = row(b.group());
-      await update(config.apiKey, config.baseUrl, { ...config, disableCooling: false });
+      await providersApi.updateKey(family, config.apiKey, config.baseUrl, {
+        ...config,
+        disableCooling: false,
+      });
       expect(key(b.group())['disable-cooling']).toBe(false);
       const current = row(b.group());
-      await update(current.apiKey, current.baseUrl, { ...current, weight: 7 });
+      await providersApi.updateKey(family, current.apiKey, current.baseUrl, {
+        ...current,
+        weight: 7,
+      });
       expect(key(b.group())).toEqual({
         'api-key': 'fixture-key',
         'disable-cooling': false,
@@ -69,7 +68,10 @@ describe('v8 cooling overrides', () => {
         };
         const b = backend(family, { name: 'fixture', keys: [rawKey] });
         const config = row(b.group());
-        await update(config.apiKey, config.baseUrl, { ...config, weight: 7 });
+        await providersApi.updateKey(family, config.apiKey, config.baseUrl, {
+          ...config,
+          weight: 7,
+        });
         expect(key(b.group())).toEqual({ ...rawKey, weight: 7 });
       }
     );
@@ -93,7 +95,7 @@ describe('v8 cooling overrides', () => {
   test('explicit false can override global cooling even without a previous per-key value', async () => {
     const b = backend('codex', { name: 'fixture', keys: [{ 'api-key': 'fixture-key' }] });
     const config = row(b.group());
-    await providersApi.updateCodexConfig(config.apiKey, undefined, {
+    await providersApi.updateKey('codex', config.apiKey, undefined, {
       ...config,
       disableCooling: false,
     });
@@ -150,7 +152,7 @@ describe('v8 model row identity', () => {
       };
       const b = backend('codex', group);
       const config = row(b.group());
-      await providersApi.updateCodexConfig(config.apiKey, undefined, {
+      await providersApi.updateKey('codex', config.apiKey, undefined, {
         ...config,
         models: [{ ...config.models![0], name: 'new', alias: 'renamed', thinking: undefined }],
       });
@@ -170,13 +172,13 @@ describe('v8 model row identity', () => {
       keys: [{ 'api-key': 'fixture-key', models: [a, bModel] }],
     });
     const config = row(b.group());
-    await providersApi.updateCodexConfig(config.apiKey, undefined, {
+    await providersApi.updateKey('codex', config.apiKey, undefined, {
       ...config,
       models: [{ ...config.models![1], name: 'renamed' }, config.models![0]],
     });
     expect(key(b.group()).models).toEqual([{ ...bModel, name: 'renamed' }, a]);
     const current = row(b.group());
-    await providersApi.updateCodexConfig(current.apiKey, undefined, {
+    await providersApi.updateKey('codex', current.apiKey, undefined, {
       ...current,
       models: [current.models![0]],
     });
@@ -211,7 +213,7 @@ describe('v8 model row identity', () => {
       keys: [{ 'api-key': 'fixture-key', models: [originalModel] }],
     });
     const config = row(b.group());
-    await providersApi.updateCodexConfig(config.apiKey, undefined, {
+    await providersApi.updateKey('codex', config.apiKey, undefined, {
       ...config,
       // A new form row contains only the fields the user enters, not a clone of
       // the deleted row's now-editable advanced properties.
@@ -241,7 +243,7 @@ describe('v8 model row identity', () => {
       keys: [{ 'api-key': 'fixture-key', models: [a, bModel] }],
     });
     const config = row(b.group());
-    await providersApi.updateCodexConfig(config.apiKey, undefined, {
+    await providersApi.updateKey('codex', config.apiKey, undefined, {
       ...config,
       models: [config.models![1], config.models![0]],
     });
@@ -255,7 +257,7 @@ describe('v8 model row identity', () => {
     });
     const config = row(b.group());
     await expect(
-      providersApi.updateCodexConfig(config.apiKey, undefined, {
+      providersApi.updateKey('codex', config.apiKey, undefined, {
         ...config,
         models: [config.models![0], { ...config.models![0], name: 'other' }],
       })
@@ -270,7 +272,7 @@ describe('v8 model row identity', () => {
     });
     const config = row(b.group());
     await expect(
-      providersApi.updateCodexConfig(config.apiKey, undefined, {
+      providersApi.updateKey('codex', config.apiKey, undefined, {
         ...config,
         models: [{ ...config.models![0], sourceIndex, name: 'new' }],
       })
@@ -286,14 +288,14 @@ describe('v8 model row identity', () => {
     });
     const config = row(b.group());
     expect(config.models![0].alias).toBe('m');
-    await providersApi.updateVertexConfig(config.apiKey, undefined, {
+    await providersApi.updateKey('vertex', config.apiKey, undefined, {
       ...config,
       models: [{ ...config.models![0], thinking: { levels: ['low'] } }],
     });
     const changed = { ...model, thinking: { levels: ['low'] } };
     expect(key(b.group()).models).toEqual([changed]);
     const current = row(b.group());
-    await providersApi.updateVertexConfig(current.apiKey, undefined, {
+    await providersApi.updateKey('vertex', current.apiKey, undefined, {
       ...current,
       models: [...current.models!, { name: 'new', alias: 'other' }],
     });

@@ -450,7 +450,12 @@ textarea {
   gap: $spacing-md;
   align-items: center;
 
+  flex-wrap: wrap;
+
   .empty-content {
+    flex: 1 1 260px;
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     align-items: center;
     gap: $spacing-md;
