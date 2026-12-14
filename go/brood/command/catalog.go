@@ -96,7 +96,8 @@ func (s Spec) Schema() map[string]any {
 
 var catalog = []Spec{
 	agentsSpec, sendSpec, tailSpec, slashSpec, artifactPublishSpec, artifactGetSpec,
-	addSpec, rmSpec, startSpec, stopSpec, restartSpec, resetSpec,
+	memoryListSpec, memoryGetSpec, memoryPutSpec, memoryCheckSpec,
+	addSpec, rmSpec, startSpec, stopSpec, restartSpec, freshSpec, resetSpec,
 	poolsSpec, poolDrainSpec, poolEnableSpec,
 	diagnoseSpec, serverDiagnoseSpec,
 }

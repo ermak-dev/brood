@@ -1,6 +1,6 @@
 /** Sections open to every signed-in user; everything else is for an
  * administrator. The server checks each request again. */
-const memberPaths = ['/profile', '/projects', '/roles', '/swarms', '/agents'];
+const memberPaths = ['/profile', '/projects', '/roles', '/swarms', '/agents', '/memory'];
 
 /** Where a signed-in user lands: agents are what people come for. */
 export const HOME_PATH = '/agents';

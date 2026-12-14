@@ -63,12 +63,13 @@ var (
 // Such a role is never the default: a new agent gets it only by an explicit
 // choice of the operator or of the master that adds it.
 func (r AgentRole) ManagesAgents() bool {
-	return slices.ContainsFunc(r.Permissions, managesAgentPermission)
+	return slices.ContainsFunc(r.Permissions, ManagesAgentPermission)
 }
 
-func managesAgentPermission(permission string) bool {
+// ManagesAgentPermission identifies permissions requiring a swarm manager as delegator.
+func ManagesAgentPermission(permission string) bool {
 	switch permission {
-	case "tail:swarm", "add", "start", "stop", "restart", "slash", "reset", "rm":
+	case "tail:swarm", "add", "start", "stop", "restart", "fresh", "slash", "reset", "rm":
 		return true
 	default:
 		return false
@@ -88,9 +89,9 @@ func (r AgentRole) validate() error {
 	seen := make(map[string]bool, len(r.Permissions))
 	for _, permission := range r.Permissions {
 		switch permission {
-		case "agents", "diagnose", "send:agents", "send:operator", "tail:self", "artifact_publish", "artifact_get":
+		case "agents", "diagnose", "send:agents", "send:operator", "tail:self", "artifact_publish", "artifact_get", "memory_list", "memory_get", "memory_put", "memory_check":
 		default:
-			if !managesAgentPermission(permission) {
+			if !ManagesAgentPermission(permission) {
 				return fmt.Errorf("%w: remove unknown permission %q", ErrInvalidAgentRole, permission)
 			}
 		}
@@ -277,7 +278,7 @@ func (s *Store) DeleteAgentRole(ctx context.Context, roleID string) error {
 		if len(role.Agents) != 0 {
 			return fmt.Errorf("%w: %q is assigned to %s; remove those agents first", ErrAgentRoleInUse, role.Name, strings.Join(role.Agents, ", "))
 		}
-		_, err = s.conn(ctx).ExecContext(ctx, `DELETE FROM agent_roles AND id=?`, roleID)
+		_, err = s.conn(ctx).ExecContext(ctx, `DELETE FROM agent_roles WHERE id=?`, roleID)
 		return err
 	})
 }

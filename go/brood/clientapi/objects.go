@@ -38,6 +38,7 @@ type Agent struct {
 	CTID          int64  `json:"ctid"`
 	Profile       string `json:"profile"`
 	Origin        string `json:"origin"`
+	NoSecrets     bool   `json:"noSecrets"`
 	CPUMillicores int64  `json:"cpuMillicores"`
 	MemoryBytes   int64  `json:"memoryBytes"`
 	DiskBytes     int64  `json:"diskBytes"`
@@ -65,10 +66,11 @@ type AgentWork struct {
 // AgentRequest describes a new agent. Pool is a name from PoolProfiles. An
 // empty Role and Origin leave the choice to the server.
 type AgentRequest struct {
-	Name   string `json:"name"`
-	Pool   string `json:"pool"`
-	Role   string `json:"roleId,omitempty"`
-	Origin string `json:"origin,omitempty"`
+	Name      string `json:"name"`
+	Pool      string `json:"pool"`
+	Role      string `json:"roleId,omitempty"`
+	Origin    string `json:"origin,omitempty"`
+	NoSecrets bool   `json:"noSecrets,omitempty"`
 }
 
 // Pool is a Proxmox pool with its limits and current use. State is empty for

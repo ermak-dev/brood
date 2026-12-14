@@ -126,11 +126,18 @@ func openPTY(columns, rows int) (*os.File, *os.File, error) {
 	}
 	return master, slave, nil
 }
-func (h *Host) startLocked() (startErr error) {
+
+// FreshSessionEnv tells the app wrapper to skip resume for this launch only.
+const FreshSessionEnv = "BROOD_FRESH_SESSION"
+
+func (h *Host) startLocked(action string) (startErr error) {
 	if h.current != nil && h.current.exitErr != nil {
 		return h.current.exitErr
 	}
 	if h.current != nil && h.current.state.Running {
+		if action == "fresh" {
+			return errors.New("another PTY session has already started")
+		}
 		return nil
 	}
 	defer func() {
@@ -139,12 +146,13 @@ func (h *Host) startLocked() (startErr error) {
 		}
 	}()
 	c := h.config
+	c.Env = append([]string{}, c.Env...)
 	if c.BeforeStart != nil {
 		extraEnv, err := c.BeforeStart()
 		if err != nil {
 			return err
 		}
-		c.Env = append(append([]string(nil), c.Env...), extraEnv...)
+		c.Env = append(c.Env, extraEnv...)
 	}
 	master, slave, err := openPTY(c.Columns, c.Rows)
 	if err != nil {
@@ -159,8 +167,11 @@ func (h *Host) startLocked() (startErr error) {
 	epoch := hex.EncodeToString(nonce[:])
 	cmd := exec.Command(c.Command[0], c.Command[1:]...)
 	cmd.Env = c.Env
+	if action == "fresh" {
+		cmd.Env = append(cmd.Env, FreshSessionEnv+"=1")
+	}
 	if c.OnSessionEvent != nil {
-		cmd.Env = append(append([]string(nil), c.Env...), SessionEpochEnv+"="+epoch)
+		cmd.Env = append(cmd.Env, SessionEpochEnv+"="+epoch)
 	}
 	cmd.Dir = c.Dir
 	cmd.Stdin = slave
@@ -461,8 +472,8 @@ func (h *Host) requestLocked(r Request) Reply {
 			reply.Turn, reply.TurnError = p.turn.state, p.turn.errorCode
 		}
 		return reply
-	case "ensure":
-		if err := h.startLocked(); err != nil {
+	case "ensure", "fresh":
+		if err := h.startLocked(r.Action); err != nil {
 			return fail(err)
 		}
 		return h.replyLocked()

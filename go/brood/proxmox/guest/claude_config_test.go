@@ -230,14 +230,14 @@ func TestClaudeContinuesThePreviousSessionWhenOneExists(t *testing.T) {
 	assertBroodOnlyMCPConfig(t, args)
 
 	home := privateTemp(t)
-	if previousSession(home) {
+	if resumeSession(home) {
 		t.Fatal("an empty home reports a previous session")
 	}
 	sessions := filepath.Join(home, ".claude", "projects", "-workspace-project")
 	if err := os.MkdirAll(sessions, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if previousSession(home) {
+	if resumeSession(home) {
 		t.Fatal("a project directory without transcripts reports a previous session")
 	}
 	// Посторонние записи каталога сессией не считаются: Claude их не продолжит.
@@ -249,14 +249,22 @@ func TestClaudeContinuesThePreviousSessionWhenOneExists(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sessions, "notes.json"), []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if previousSession(home) {
+	if resumeSession(home) {
 		t.Fatal("a project directory without a transcript reports a previous session")
 	}
 	if err := os.WriteFile(filepath.Join(sessions, "278a79a4-1786-4bfc-8a37-1df5615f792f.jsonl"), []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if !previousSession(home) {
+	if !resumeSession(home) {
 		t.Fatal("a project directory with a transcript must report a previous session")
+	}
+	t.Setenv("BROOD_FRESH_SESSION", "1")
+	if resumeSession(home) {
+		t.Fatal("fresh must not resume a previous transcript")
+	}
+	t.Setenv("BROOD_FRESH_SESSION", "")
+	if !resumeSession(home) {
+		t.Fatal("old transcript lost")
 	}
 }
 

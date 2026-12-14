@@ -33,7 +33,7 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 	case "diagnose":
 		data, _ := json.Marshal(map[string]any{"mode": "agent", "self": from.Name, "role": m.server.agentRoleName(ctx, from.Role), "generation": from.Incarnation, "swarm_id": from.SwarmID, "relay": "connected"})
 		return relay.SwarmResponse{OK: true, Text: string(data), Data: data, Outcome: "completed"}
-	case "tail", "slash", "restart":
+	case "tail", "slash", "restart", "fresh":
 		result, err := m.executeGuestSessionCommand(ctx, from, inv)
 		if err != nil {
 			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
@@ -47,6 +47,15 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 		return commandSwarmResponse(result)
 	case "add", "rm", "stop", "start", "reset":
 		result, err := m.executeLifecycleCommand(ctx, from, inv)
+		if err != nil {
+			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
+		}
+		return commandSwarmResponse(result)
+	case "memory_list", "memory_get", "memory_put", "memory_check":
+		if err := m.authorizeGuestPermission(ctx, from, inv.Name); err != nil {
+			return relay.SwarmResponse{Text: err.Error()}
+		}
+		result, err := m.server.executeMemory(ctx, from.SwarmID, "agent", from.Name, inv)
 		if err != nil {
 			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
 		}

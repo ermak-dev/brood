@@ -72,10 +72,16 @@ func (s *Server) executeOperatorCommand(ctx context.Context, userID, swarmID, ca
 		return s.executeAdminCommand(ctx, userID, swarmID, inv)
 	case "add", "rm", "stop", "start", "reset":
 		return s.executeActorCommand(ctx, userID, swarmID, inv)
-	case "tail", "slash", "restart":
+	case "tail", "slash", "restart", "fresh":
 		return s.executeOperatorSessionCommand(ctx, userID, swarmID, caller, inv)
 	case "agents":
 		return s.agentRoster(ctx, swarmID, "")
+	case "memory_list", "memory_get", "memory_put", "memory_check":
+		user, err := s.store.GetUser(ctx, userID)
+		if err != nil {
+			return command.Result{}, command.Refuse(nil, "account unavailable; nothing changed, check your session")
+		}
+		return s.executeMemory(ctx, swarmID, "operator", user.Username, inv)
 	case "artifact_publish", "artifact_get":
 		return s.executeArtifactCommand(ctx, swarmID, inv)
 	case "send":
@@ -98,6 +104,7 @@ func (s *Server) agentRoster(ctx context.Context, swarmID, self string) (command
 		Role       string `json:"role"`
 		State      string `json:"state"`
 		Generation int64  `json:"generation"`
+		NoSecrets  bool   `json:"no_secrets,omitempty"`
 		*agentWork
 	}
 	roster := struct {
@@ -106,7 +113,7 @@ func (s *Server) agentRoster(ctx context.Context, swarmID, self string) (command
 	}{Self: self, Agents: []agent{}}
 	works := s.provider.agentWorks(ctx, agents, true)
 	for _, a := range agents {
-		row := agent{Name: a.Name, Role: a.RoleName, State: a.Phase, Generation: a.Incarnation}
+		row := agent{Name: a.Name, Role: a.RoleName, State: a.Phase, Generation: a.Incarnation, NoSecrets: a.NoSecrets}
 		if work, ok := works[a.UID]; ok {
 			row.agentWork = &work
 		}
@@ -157,7 +164,7 @@ func (s *Server) commandPreflight(ctx context.Context, user store.User, scope st
 	spec, _ := command.Lookup(inv.Name)
 	if scope != "" {
 		action := app.ActionManageSwarm
-		if inv.Name == "agents" || inv.Name == "artifact_get" {
+		if inv.Name == "agents" || inv.Name == "artifact_get" || inv.Name == "memory_list" || inv.Name == "memory_get" {
 			action = app.ActionViewSwarm
 		}
 		allowed, err := s.app.Can(ctx, user.ID, action, app.SwarmRes(scope))

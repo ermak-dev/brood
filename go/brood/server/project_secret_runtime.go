@@ -161,7 +161,11 @@ func (s *Server) serveGuestProjectSecrets(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	bundle, err := s.store.ReadProjectSecretBundle(ctx, g.swarm.ProjectID)
+	var bundle projectsecret.Bundle
+	var err error
+	if !g.actor.NoSecrets {
+		bundle, err = s.store.ReadProjectSecretBundle(ctx, g.swarm.ProjectID)
+	}
 	if err != nil || projectsecret.ValidateBundle(bundle) != nil {
 		writeDetail(w, 503, "project secret delivery unavailable")
 		return

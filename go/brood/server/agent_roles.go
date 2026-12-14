@@ -181,8 +181,7 @@ func (m *provider) authorizeGuestPermission(ctx context.Context, from store.Agen
 	if err != nil || (!slices.Contains(role.Permissions, permission) && !(permission == "tail:self" && slices.Contains(role.Permissions, "tail:swarm"))) {
 		return command.Refuse(app.ErrNotAllowed, "This agent role does not allow "+permission+"; nothing changed. Ask the operator to review the role.")
 	}
-	switch permission {
-	case "tail:swarm", "add", "start", "stop", "restart", "slash", "reset", "rm":
+	if store.ManagesAgentPermission(permission) {
 		return m.authorizeMaster(ctx, from)
 	}
 	return nil
@@ -215,10 +214,10 @@ func (m *provider) guestToolList(ctx context.Context, from store.Agent) relay.Sw
 			enabled = slices.Contains(role.Permissions, "send:agents") || slices.Contains(role.Permissions, "send:operator")
 		case "tail":
 			enabled = slices.Contains(role.Permissions, "tail:self") || slices.Contains(role.Permissions, "tail:swarm")
-		case "agents", "diagnose", "artifact_publish", "artifact_get":
+		case "agents", "diagnose", "artifact_publish", "artifact_get", "memory_list", "memory_get", "memory_put", "memory_check":
 			enabled = slices.Contains(role.Permissions, spec.ToolName)
-		case "add", "start", "stop", "restart", "slash", "reset", "rm":
-			enabled = manages && slices.Contains(role.Permissions, spec.ToolName)
+		default:
+			enabled = manages && store.ManagesAgentPermission(spec.ToolName) && slices.Contains(role.Permissions, spec.ToolName)
 		}
 		if enabled {
 			tools = append(tools, spec.ToolName)

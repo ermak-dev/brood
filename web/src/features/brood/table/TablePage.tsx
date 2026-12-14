@@ -139,6 +139,7 @@ export function TablePage<T>({
   rowKey,
   rowName,
   columns,
+  scope,
   filters = [],
   summary,
   quick,
@@ -162,6 +163,8 @@ export function TablePage<T>({
   rowKey: (row: T) => string;
   rowName: (row: T) => string;
   columns: Column<T>[];
+  // Выбор области нужен и при пустом списке или ошибке загрузки.
+  scope?: ReactNode;
   filters?: TableFilter<T>[];
   /** The strip above the table, from the rows before the facet filters. */
   summary?: (rows: T[]) => ReactNode;
@@ -589,6 +592,7 @@ export function TablePage<T>({
   return (
     <div className={styles.page}>
       <PageHeader title={title} icon={icon} description={description} actions={createButton} />
+      {scope}
       {body}
       <EntityPanel
         open={current !== null}

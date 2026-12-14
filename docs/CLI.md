@@ -108,10 +108,11 @@ bro join brood/review
 | Команда | Что делает |
 | --- | --- |
 | `bro agents [--all] [--json] [-s SWARM]` | Список агентов роя; `--all` — агенты всех доступных роёв |
-| `bro add [NAME] [--pool NAME] [--role NAME] [--origin URL] [--no-wait] [-s SWARM]` | Создать агента и дождаться, пока он заработает |
+| `bro add [NAME] [--pool NAME] [--role NAME] [--origin URL] [--no-secrets] [--no-wait] [-s SWARM]` | Создать агента и дождаться, пока он заработает. `--no-secrets` навсегда отключает для него доставку переменных и файлов проекта, но не ключа Git роя |
 | `bro rm NAME... [--yes] [-s SWARM]` | Удалить агентов вместе с контейнерами |
 | `bro start NAME... [-s SWARM]` | Запустить остановленных агентов; рабочая копия сохраняется |
 | `bro stop NAME... [-s SWARM]` | Остановить агентов; контейнеры и рабочие копии сохраняются |
+| `bro fresh NAME [-s SWARM]` | Начать новый диалог в работающем контейнере, прервав текущий ход. Файлы и история сохраняются. Перед запуском проверьте `bro agents` |
 | `bro restart NAME [-s SWARM]` | Перезапустить сессию агента в том же контейнере. Если терминал подтверждает, что сессии нет, и каталог проекта свободен, запускает сессию без остановки контейнера |
 | `bro reset NAME [--yes] [-s SWARM]` | Заменить контейнер новым; рабочая копия теряется |
 
@@ -343,9 +344,20 @@ source <(bro completion zsh)     # zsh
 `--guest` или `BROOD_EXECUTION_MODE=guest`. В этом режиме нет входа и выбора
 роя: команды идут через локальный брокер `brood-guest` на сервер от имени
 агента и действуют в его рое. Доступны `agents`, `send`, `tail`, `slash`,
-`add`, `rm`, `start`, `stop`, `restart`, `reset`, `diagnose`, `mcp`
+`add`, `rm`, `start`, `stop`, `restart`, `fresh`, `reset`, `diagnose`, `mcp`
 и `build --plan`; что из этого разрешено, зависит от роли агента
 ([MODEL.md](MODEL.md)). Адресат `operator` в `send` — владелец роя. Аргументы
 в этом режиме задаются так, как их показывает `bro --guest COMMAND --help`.
 Claude Code в контейнере получает эти команды как инструменты MCP
 ([MCP.md](MCP.md)).
+
+## Память
+
+```sh
+bro memory list
+bro memory put goal --base 0 --body 'Check report revision 42'
+bro memory get goal --version 1
+bro memory check goal --version 1 --method 'Compare totals' --outcome contradicted --evidence 'Expected 4, got 3'
+```
+
+Семантика версий, права и ограничения описаны в [MCP.md](MCP.md#память-роя).

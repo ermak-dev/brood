@@ -121,6 +121,7 @@ type Agent struct {
 	CreatedAt       string
 	UpdatedAt       string
 	Origin          string
+	NoSecrets       bool
 }
 
 func validatePool(p Pool) error {
@@ -308,12 +309,12 @@ func poolFits(p Pool, count int64, used, extra Resources) bool {
 	return count <= p.MaxActors && used.CPUMillicores <= p.Resources.CPUMillicores && extra.CPUMillicores <= p.Resources.CPUMillicores-used.CPUMillicores && used.MemoryBytes <= p.Resources.MemoryBytes && extra.MemoryBytes <= p.Resources.MemoryBytes-used.MemoryBytes && used.DiskBytes <= p.Resources.DiskBytes && extra.DiskBytes <= p.Resources.DiskBytes-used.DiskBytes
 }
 
-const agentCols = `uid,name,swarm_id,pool_uid,cluster_identity,template,incarnation,phase,desired,cpu_millicores,memory_bytes,disk_bytes,ctid,owner_nonce,operation_id,operation,upid,error,revision,created_at,updated_at,stage,role,delegator_id,parent_uid,origin,unsent,error_code`
+const agentCols = `uid,name,swarm_id,pool_uid,cluster_identity,template,incarnation,phase,desired,cpu_millicores,memory_bytes,disk_bytes,ctid,owner_nonce,operation_id,operation,upid,error,revision,created_at,updated_at,stage,role,delegator_id,parent_uid,origin,unsent,error_code,no_secrets`
 
 func scanAgent(row interface{ Scan(...any) error }, extra ...any) (Agent, error) {
 	var a Agent
 	var template string
-	fields := []any{&a.UID, &a.Name, &a.SwarmID, &a.PoolUID, &a.ClusterIdentity, &template, &a.Incarnation, &a.Phase, &a.Desired, &a.Resources.CPUMillicores, &a.Resources.MemoryBytes, &a.Resources.DiskBytes, &a.CTID, &a.OwnerNonce, &a.OperationID, &a.Operation, &a.UPID, &a.Error, &a.Revision, &a.CreatedAt, &a.UpdatedAt, &a.Stage, &a.Role, &a.DelegatorID, &a.ParentUID, &a.Origin, &a.Unsent, &a.ErrorCode}
+	fields := []any{&a.UID, &a.Name, &a.SwarmID, &a.PoolUID, &a.ClusterIdentity, &template, &a.Incarnation, &a.Phase, &a.Desired, &a.Resources.CPUMillicores, &a.Resources.MemoryBytes, &a.Resources.DiskBytes, &a.CTID, &a.OwnerNonce, &a.OperationID, &a.Operation, &a.UPID, &a.Error, &a.Revision, &a.CreatedAt, &a.UpdatedAt, &a.Stage, &a.Role, &a.DelegatorID, &a.ParentUID, &a.Origin, &a.Unsent, &a.ErrorCode, &a.NoSecrets}
 	err := row.Scan(append(fields, extra...)...)
 	if err == nil {
 		err = json.Unmarshal([]byte(template), &a.Template)
@@ -390,7 +391,7 @@ func (s *Store) ReserveAgent(ctx context.Context, a Agent) (Agent, error) {
 		a.Revision = 1
 		a.CreatedAt = nowRFC3339()
 		a.UpdatedAt = a.CreatedAt
-		_, err = s.conn(ctx).ExecContext(ctx, `INSERT INTO agents (`+agentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, a.UID, a.Name, a.SwarmID, a.PoolUID, a.ClusterIdentity, encodeJSON(a.Template), a.Incarnation, a.Phase, a.Desired, a.Resources.CPUMillicores, a.Resources.MemoryBytes, a.Resources.DiskBytes, a.CTID, a.OwnerNonce, a.OperationID, a.Operation, a.UPID, a.Error, a.Revision, a.CreatedAt, a.UpdatedAt, a.Stage, a.Role, a.DelegatorID, a.ParentUID, a.Origin, a.Unsent, a.ErrorCode)
+		_, err = s.conn(ctx).ExecContext(ctx, `INSERT INTO agents (`+agentCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, a.UID, a.Name, a.SwarmID, a.PoolUID, a.ClusterIdentity, encodeJSON(a.Template), a.Incarnation, a.Phase, a.Desired, a.Resources.CPUMillicores, a.Resources.MemoryBytes, a.Resources.DiskBytes, a.CTID, a.OwnerNonce, a.OperationID, a.Operation, a.UPID, a.Error, a.Revision, a.CreatedAt, a.UpdatedAt, a.Stage, a.Role, a.DelegatorID, a.ParentUID, a.Origin, a.Unsent, a.ErrorCode, a.NoSecrets)
 		if err != nil {
 			return wrapUnique(err, "agent name or CTID")
 		}

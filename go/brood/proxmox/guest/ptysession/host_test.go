@@ -291,3 +291,25 @@ func TestValidationAndClose(t *testing.T) {
 		t.Fatal("Close blocked")
 	}
 }
+
+// FEATURE: Независимый диалог (#412).
+// SPEC: Признак нового диалога получают только при одном запуске; гонка не означает успех.
+func TestFreshLaunchIsOneShot(t *testing.T) {
+	_, socket := fixture(t, "ready")
+	for _, action := range []string{"fresh", "ensure"} {
+		started := rpc(t, socket, Request{Action: action})
+		if !started.OK || !started.State.Running {
+			t.Fatalf("%s: %+v", action, started)
+		}
+		env, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", started.State.PID))
+		if err != nil || bytes.Contains(env, []byte("BROOD_FRESH_SESSION=1\x00")) != (action == "fresh") {
+			t.Fatalf("%s: unexpected launch environment: %v", action, err)
+		}
+		if again := rpc(t, socket, Request{Action: "fresh"}); again.OK {
+			t.Fatal("accepted already running session")
+		}
+		if stopped := rpc(t, socket, Request{Action: "stop", Proof: started.Proof}); !stopped.OK {
+			t.Fatalf("stop: %+v", stopped)
+		}
+	}
+}

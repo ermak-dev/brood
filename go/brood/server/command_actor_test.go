@@ -21,6 +21,8 @@ func TestOwnershipRefusalKeepsOnlySelfDestruction(t *testing.T) {
 		refuse bool
 	}{
 		{"restart self", self, "restart", false},
+		{"fresh self", self, "fresh", true},
+		{"fresh peer", peer, "fresh", false},
 		{"restart a peer", peer, "restart", false},
 		{"start a peer", peer, "start", false},
 		{"stop a peer", peer, "stop", false},

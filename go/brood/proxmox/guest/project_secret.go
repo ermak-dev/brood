@@ -236,7 +236,7 @@ func RunProjectApp(warn io.Writer) error {
 	if os.Chdir(layout.Project) != nil {
 		return secretFailure()
 	}
-	args := projectAppArgs(previousSession(layout.Home))
+	args := projectAppArgs(resumeSession(layout.Home))
 	promptPath := filepath.Join(layout.Home, rolePromptFile)
 	prompt, err := os.Lstat(promptPath)
 	if err != nil || !prompt.Mode().IsRegular() || prompt.Mode().Perm() != 0600 || prompt.Size() > rolePromptLimit {
@@ -311,9 +311,11 @@ const broodMCPConfig = `{"mcpServers":{"brood":{"command":"/opt/brood/bin/bro","
 // transcript'ы проекта рабочего каталога /workspace/project.
 const claudeProjectDir = ".claude/projects/-workspace-project"
 
-// previousSession сообщает, есть ли у проекта запись прошлой сессии: её
-// наличием решает, продолжать ли диалог при запуске (#340).
-func previousSession(home string) bool {
+// fresh пропускает продолжение один раз, не трогая записи сессий.
+func resumeSession(home string) bool {
+	if os.Getenv(ptysession.FreshSessionEnv) == "1" {
+		return false
+	}
 	entries, err := os.ReadDir(filepath.Join(home, claudeProjectDir))
 	if err != nil {
 		return false

@@ -1,0 +1,15 @@
+.text {
+  margin: 0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-color);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}

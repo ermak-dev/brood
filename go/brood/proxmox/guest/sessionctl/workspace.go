@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxmox/guest/ptysession"
 	"brood.dev/go/brood/proxmox/relay"
 )
@@ -82,7 +83,7 @@ func workspaceUnknown(text string) relay.SessionResponse {
 }
 
 func (e *workspaceEngine) handle(ctx context.Context, req relay.SessionRequest) relay.SessionResponse {
-	if req.Operation != "restart" {
+	if !command.ReplacesSession(req.Operation) {
 		return relay.SessionResponse{Text: "unsupported workspace operation", Outcome: "unsupported"}
 	}
 	if ctx.Err() != nil {
@@ -123,7 +124,12 @@ func (e *workspaceEngine) handle(ctx context.Context, req relay.SessionRequest) 
 	if err = e.reprove(ctx, checkout); err != nil {
 		return workspaceUnknown("session stopped; " + err.Error())
 	}
-	if reply, err := e.call(ctx, ptysession.Request{Action: "ensure"}); err != nil || !reply.OK {
+	action, result := "ensure", "restarted"
+	if req.Operation == "fresh" {
+		action, result = "fresh", "fresh"
+	}
+	reply, err := e.call(ctx, ptysession.Request{Action: action})
+	if err != nil || !reply.OK {
 		if err == nil && reply.Outcome == "refused" {
 			return failure("The previous session stopped, but no new session started. Check the server and the assigned role, then stop and start the agent")
 		}
@@ -131,11 +137,17 @@ func (e *workspaceEngine) handle(ctx context.Context, req relay.SessionRequest) 
 	}
 	if err = workspaceWait(ctx, workspaceStartTimeout, func(ctx context.Context) (bool, error) {
 		current, err := e.prove(ctx)
-		return err == nil && current != before, nil
+		if err != nil || current == before {
+			return false, nil
+		}
+		if req.Operation == "fresh" {
+			return current.SessionID != before.SessionID && current.HolderProof != "" && current.HolderProof == reply.Proof, nil
+		}
+		return true, nil
 	}); err != nil {
 		return workspaceUnknown("new Claude session is not yet proven")
 	}
-	return success(map[string]any{"session": "restarted", "workspace": "kept", "container": "unchanged"})
+	return success(map[string]any{"session": result, "workspace": "kept", "container": "unchanged"})
 }
 
 func (e *workspaceEngine) stopProven(ctx context.Context, before identity) relay.SessionResponse {
