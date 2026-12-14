@@ -27,6 +27,7 @@ type workloadOperation struct {
 	role         string
 	parent       *store.Agent
 	origin       string
+	noSecrets    bool
 	// intent сохраняется до commit и запуска PVE отдельно от saved: запись
 	// задачи может вернуть пустой actor, но не отменяет принятое намерение.
 	intent store.Agent
@@ -254,7 +255,12 @@ func (o *workloadOperation) Apply() error {
 		if o.parent != nil {
 			parentUID = o.parent.UID
 		}
-		a, err = o.server.store.ReserveAgent(o.context, store.Agent{Template: template, Role: o.role, DelegatorID: delegator, ParentUID: parentUID, UID: store.NewID(), Name: o.name, SwarmID: o.swarm.ID, PoolUID: o.pool.UID, Resources: resources, CTID: id, OwnerNonce: store.NewID(), OperationID: store.NewID(), Origin: o.origin})
+		a, err = o.server.store.ReserveAgent(o.context, store.Agent{
+			Template: template, Role: o.role, DelegatorID: delegator, ParentUID: parentUID,
+			UID: store.NewID(), Name: o.name, SwarmID: o.swarm.ID, PoolUID: o.pool.UID,
+			Resources: resources, CTID: id, OwnerNonce: store.NewID(), OperationID: store.NewID(),
+			Origin: o.origin, NoSecrets: o.noSecrets,
+		})
 		if err != nil {
 			return err
 		}
@@ -448,7 +454,7 @@ func (o *workloadOperation) Apply() error {
 }
 
 func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, userID string, sw app.Swarm, input agentInput, pool store.Pool) {
-	a, err := s.createAgent(r.Context(), userID, sw, input.Name, pool, input.RoleID, input.Origin, nil)
+	a, err := s.createAgent(r.Context(), userID, sw, pool, input, nil)
 	if err != nil {
 		providerAPIError(w, r, err)
 		return
@@ -459,13 +465,14 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, userI
 // createAgent is shared by human creation and agent creation through add. The
 // role is an ID, a name or empty for the default one. A name retry returns its
 // original reservation without provider writes; a retry naming a different
-// origin conflicts. Origin resolution precedes admission.
-func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, name string, pool store.Pool, role, origin string, parent *store.Agent) (store.Agent, error) {
+// origin or secret delivery policy conflicts. Origin resolution precedes admission.
+func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, pool store.Pool, input agentInput, parent *store.Agent) (store.Agent, error) {
+	name, role, origin := input.Name, input.RoleID, input.Origin
 	if name == telegramOperator {
 		// Имя operator на шине занято владельцем роя.
 		return store.Agent{}, &app.APIError{Status: 400, Detail: "The name operator is reserved for the human owner of the swarm. Choose another name."}
 	}
-	op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, name: name, action: "create", role: role, parent: parent}
+	op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, name: name, action: "create", role: role, parent: parent, noSecrets: input.NoSecrets}
 	s.provider.admission.RLock()
 	defer s.provider.admission.RUnlock()
 	assigned, err := s.store.ResolveAgentRole(ctx, role)
@@ -482,9 +489,10 @@ func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, n
 		return store.Agent{}, err
 	}
 	if parent != nil {
+		op.noSecrets = op.noSecrets || parent.NoSecrets
 		a, err := s.store.LookupAgent(ctx, sw.ID, op.name)
 		if err == nil {
-			if a.ParentUID != parent.UID || a.PoolUID != pool.UID {
+			if a.ParentUID != parent.UID || a.PoolUID != pool.UID || a.NoSecrets != op.noSecrets {
 				return store.Agent{}, app.ErrExists
 			}
 			if origin != "" {

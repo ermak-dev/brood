@@ -19,6 +19,7 @@ type schemaModule struct {
 // требуют создания родительских таблиц раньше дочерних.
 var schemaModules = []schemaModule{
 	{id: "core", create: func() string { return currentSchema + ";" + liveSwarmNameIndex }, verify: verifyCoreSchema},
+	{id: "memory", create: func() string { return memorySchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, memorySchema) }},
 	{id: "project-capacity", create: func() string { return projectCapacitySchema }, verify: verifyProjectCapacitySchema},
 	{id: "agent-roles", create: func() string { return agentRoleSchema + ";" + agentRoleDefaultIndex }, verify: verifyAgentRoleSchema},
 	{id: "role-fixtures", create: func() string { return roleFixtureSchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, roleFixtureSchema) }},
@@ -60,12 +61,12 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version=%d`, want)); err != nil {
 			return fmt.Errorf("initialize schema version: %w", err)
 		}
-	case version == 112 && want == 117:
+	case version == 112 && want == schemaVersion:
 		if err := migrateAgents112(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
-	case version == 113 && want == 117:
+	case version == 113 && want == schemaVersion:
 		if err := migrateRoleFixtures113(ctx, tx); err != nil {
 			return err
 		}
@@ -73,23 +74,24 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 			return err
 		}
 		fallthrough
-	case version == 114 && want == 117:
+	case version == 114 && want == schemaVersion:
 		if err := migrateSubmission114(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
-	case version == 115 && want == 117:
+	case version == 115 && want == schemaVersion:
 		if err := migrateDiagnostics115(ctx, tx); err != nil {
 			return err
 		}
 		fallthrough
-	case version == 116 && want == 117:
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE project_images ADD COLUMN rollout_state TEXT NOT NULL DEFAULT '' CHECK (rollout_state IN ('','running','disabled','completed','partial','failed','interrupted'));
-ALTER TABLE project_images ADD COLUMN rollout_requested INTEGER NOT NULL DEFAULT 0 CHECK (rollout_requested >= 0);
-ALTER TABLE project_images ADD COLUMN rollout_skipped INTEGER NOT NULL DEFAULT 0 CHECK (rollout_skipped >= 0);
-ALTER TABLE project_images ADD COLUMN rollout_unconfirmed INTEGER NOT NULL DEFAULT 0 CHECK (rollout_unconfirmed >= 0);
-PRAGMA user_version=117`); err != nil {
-			return fmt.Errorf("migrate image rollout from schema 116: %w", err)
+	case version == 116 && want == schemaVersion:
+		if err := migrateRollout116(ctx, tx); err != nil {
+			return err
+		}
+		fallthrough
+	case version == 117 && want == schemaVersion:
+		if _, err := tx.ExecContext(ctx, memorySchema+`; ALTER TABLE agents ADD COLUMN no_secrets INTEGER NOT NULL DEFAULT 0 CHECK (no_secrets IN (0,1)); PRAGMA user_version=118`); err != nil {
+			return fmt.Errorf("migrate swarm memory and secret delivery: %w", err)
 		}
 		fallthrough
 	case version == want:
@@ -175,6 +177,17 @@ func checkObject(ctx context.Context, tx *sql.Tx, kind, name, expected string) e
 	}
 	if normalizeSchemaSQL(actual) != normalizeSchemaSQL(expected) {
 		return fmt.Errorf("%w: %s %s differs from current schema", errIncompatibleSchema, kind, name)
+	}
+	return nil
+}
+
+func migrateRollout116(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE project_images ADD COLUMN rollout_state TEXT NOT NULL DEFAULT '' CHECK (rollout_state IN ('','running','disabled','completed','partial','failed','interrupted'));
+ALTER TABLE project_images ADD COLUMN rollout_requested INTEGER NOT NULL DEFAULT 0 CHECK (rollout_requested >= 0);
+ALTER TABLE project_images ADD COLUMN rollout_skipped INTEGER NOT NULL DEFAULT 0 CHECK (rollout_skipped >= 0);
+ALTER TABLE project_images ADD COLUMN rollout_unconfirmed INTEGER NOT NULL DEFAULT 0 CHECK (rollout_unconfirmed >= 0);
+PRAGMA user_version=117`); err != nil {
+		return fmt.Errorf("migrate image rollout from schema 116: %w", err)
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import {
   IconAlertTriangle,
   IconCheck,
   IconEye,
+  IconPlus,
   IconSidebarAgents,
   IconTrash2,
 } from '@/components/ui/icons';
@@ -163,6 +164,7 @@ function CreateAgent({
   const assignableRoles = (roles.data ?? []).filter(
     (role) => administrator || !role.permissions.some((permission) => DELEGATED_ROLE_PERMISSIONS.has(permission))
   );
+  const [noSecrets, setNoSecrets] = useState(false);
   const [chosenRole, setChosenRole] = useState('');
   const defaultRole = assignableRoles.find((role) => role.default)?.id ?? '';
   const roleId = assignableRoles.some(({ id }) => id === chosenRole) ? chosenRole : defaultRole;
@@ -233,9 +235,17 @@ function CreateAgent({
         setChecked(true);
         return form.check() && swarm !== '' && profile !== '' && roleId !== '' && !roles.error;
       }}
-      dirty={(typed && form.dirty) || form.values.origin !== '' || roleId !== defaultRole}
+      dirty={
+        (typed && form.dirty) || form.values.origin !== '' || roleId !== defaultRole || noSecrets
+      }
       submit={() =>
-        agentsApi.create(swarm, { name, pool: profile, roleId, origin: form.values.origin.trim() })
+        agentsApi.create(swarm, {
+          name,
+          pool: profile,
+          roleId,
+          origin: form.values.origin.trim(),
+          noSecrets,
+        })
       }
       success={t('brood.agents.created', { name })}
       after={after}
@@ -326,6 +336,17 @@ function CreateAgent({
         spellCheck={false}
         {...form.field('origin')}
       />
+      <div className={styles.field}>
+        <label className={styles.check}>
+          <input
+            type="checkbox"
+            checked={!noSecrets}
+            onChange={(event) => setNoSecrets(!event.target.checked)}
+          />
+          {t('brood.agents.project_secrets')}
+        </label>
+        <p className={styles.fieldHint}>{t('brood.agents.project_secrets_hint')}</p>
+      </div>
     </FormSheet>
   );
 }
@@ -587,6 +608,15 @@ export function AgentsPage() {
               blocked: blockedReason(row, 'terminal'),
             },
             {
+              id: 'fresh',
+              label: t('brood.agents.fresh'),
+              icon: IconPlus,
+              description: t('brood.agents.fresh_hint'),
+              blocked: blockedReason(row, 'terminal'),
+              confirm: t('brood.agents.confirm_fresh', { name: row.name }),
+              run: () => agentsApi.fresh(row.swarmId, row.name, t('brood.agents.fresh_unknown')),
+            },
+            {
               id: 'start',
               label: t('brood.agents.start'),
               icon: IconPlay,
@@ -656,6 +686,8 @@ export function AgentsPage() {
               <dd>{row.profile || DASH}</dd>
               <dt>{t('brood.agents.resources')}</dt>
               <dd>{resources.join(' · ') || DASH}</dd>
+              <dt>{t('brood.agents.project_secrets')}</dt>
+              <dd>{t(row.noSecrets ? 'common.no' : 'common.yes')}</dd>
               <dt>{t('brood.agents.origin')}</dt>
               <dd>{row.origin ? <Copyable value={row.origin} /> : t('brood.agents.no_origin')}</dd>
               <dt>{t('brood.agents.model')}</dt>
@@ -689,6 +721,7 @@ export function AgentsPage() {
                   label: t('brood.agents.command_send'),
                   command: `bro send ${row.name} "${t('brood.agents.command_message')}"`,
                 },
+                { label: t('brood.agents.fresh'), command: `bro fresh ${row.name}` },
                 { label: t('brood.agents.command_tail'), command: `bro tail ${row.name} -f` },
               ]}
             />

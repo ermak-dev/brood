@@ -54,14 +54,17 @@ func removeGitDir(t *testing.T, root string) {
 func launchingSession(e *workspaceEngine) {
 	launched := false
 	e.call = func(_ context.Context, req ptysession.Request) (ptysession.Reply, error) {
-		if req.Action == "ensure" {
+		if req.Action == "ensure" || req.Action == "fresh" {
 			launched = true
+			reply := liveReply()
+			reply.Proof = "new-holder"
+			return reply, nil
 		}
 		return liveReply(), nil
 	}
 	e.prove = func(context.Context) (identity, error) {
 		if launched {
-			return identity{PID: 124, SessionID: "new", Process: "new-start"}, nil
+			return identity{PID: 124, SessionID: "new", Process: "new-start", HolderProof: "new-holder"}, nil
 		}
 		return identity{PID: 123, SessionID: "old", Process: "old-start", HolderProof: "holder"}, nil
 	}
@@ -222,5 +225,46 @@ func TestRestartRecoversStoppedHolder(t *testing.T) {
 	}
 	if r := e.handle(context.Background(), workspaceRequest("restart", `{}`)); !r.OK || !launched {
 		t.Fatal(r)
+	}
+}
+
+// FEATURE: Независимый диалог (#412).
+// SPEC: После остановки прежней сессии запускается новая без изменения клона.
+func TestWorkspaceFresh(t *testing.T) {
+	e := workspaceFixture(t)
+	writeFile(t, filepath.Join(e.root, "notes"), "work")
+	launchingSession(e)
+	refuseGitEffects(t, e)
+	actions := holderActions(e)
+	if r := e.handle(t.Context(), workspaceRequest("fresh", `{"name":"peer","resume":true}`)); r.OK || len(*actions) != 0 {
+		t.Fatalf("unsafe fresh: %+v %v", r, *actions)
+	}
+	r := e.handle(t.Context(), workspaceRequest("fresh", `{"name":"peer"}`))
+	if !r.OK || !strings.Contains(r.Text, `"session":"fresh"`) || strings.Join(*actions, ",") != "stop,fresh" {
+		t.Fatalf("fresh: %+v %v", r, *actions)
+	}
+	if data, err := os.ReadFile(filepath.Join(e.root, "notes")); err != nil || string(data) != "work" {
+		t.Fatalf("workspace changed: %q %v", data, err)
+	}
+}
+
+func TestFreshNeedsNewConversationOnLaunchedPTY(t *testing.T) {
+	for _, wrong := range []identity{{SessionID: "old", HolderProof: "new-holder"}, {SessionID: "new", HolderProof: "another"}} {
+		e := workspaceFixture(t)
+		launchingSession(e)
+		prove := e.prove
+		e.prove = func(ctx context.Context) (identity, error) {
+			id, err := prove(ctx)
+			if id.SessionID == "new" {
+				return wrong, nil
+			}
+			return id, err
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		r := e.handle(ctx, workspaceRequest("fresh", `{"name":"peer"}`))
+		cancel()
+		if r.OK || r.Outcome != "unknown" {
+			t.Fatalf("unproven: %+v", r)
+		}
 	}
 }

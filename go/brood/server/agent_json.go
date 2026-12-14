@@ -18,10 +18,11 @@ import (
 // else; the client does not override it. An empty RoleID takes the default
 // role, an empty Origin the repository of the project.
 type agentInput struct {
-	Name   string `json:"name"`
-	Pool   string `json:"pool"`
-	RoleID string `json:"roleId"`
-	Origin string `json:"origin"`
+	Name      string `json:"name"`
+	Pool      string `json:"pool"`
+	RoleID    string `json:"roleId"`
+	Origin    string `json:"origin"`
+	NoSecrets bool   `json:"noSecrets"`
 }
 
 // readAgentInput разбирает тело создания агента; брак — 400, ответ записан.
@@ -37,11 +38,13 @@ func readAgentInput(w http.ResponseWriter, r *http.Request) (agentInput, bool) {
 	switch {
 	case err == nil:
 		return input, true
+	case errors.As(err, &typed) && typed.Field == "noSecrets":
+		writeDetail(w, http.StatusBadRequest, "noSecrets must be a boolean; no agent was created")
 	case errors.As(err, &typed) && typed.Field != "":
 		writeDetail(w, http.StatusBadRequest, typed.Field+" must be a string; no agent was created")
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
 		field := strings.TrimPrefix(err.Error(), "json: unknown field ")
-		writeDetail(w, http.StatusBadRequest, "unknown agent field "+field+"; no agent was created. An agent takes name, pool, roleId and origin")
+		writeDetail(w, http.StatusBadRequest, "unknown agent field "+field+"; no agent was created. An agent takes name, pool, roleId, origin and noSecrets")
 	default:
 		writeDetail(w, http.StatusBadRequest, "malformed request body; no agent was created")
 	}
@@ -71,6 +74,7 @@ type agentJSON struct {
 	CTID          int        `json:"ctid"`
 	Profile       string     `json:"profile"`
 	Origin        string     `json:"origin"`
+	NoSecrets     bool       `json:"noSecrets"`
 	CPUMillicores int64      `json:"cpuMillicores"`
 	MemoryBytes   int64      `json:"memoryBytes"`
 	DiskBytes     int64      `json:"diskBytes"`
@@ -99,7 +103,7 @@ func toAgentJSON(sw app.Swarm, project, role string, a store.Agent, p store.Pool
 		Name:           a.Name, UID: a.UID, Swarm: sw.ID, SwarmName: sw.Name, ProjectID: sw.ProjectID, ProjectName: project,
 		Role: role, Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
 		Error: a.Error, ErrorCode: a.ErrorCode,
-		Pool: p.Name, Node: p.Source.Node, CTID: a.CTID, Profile: a.Template.Profile, Origin: a.Origin,
+		Pool: p.Name, Node: p.Source.Node, CTID: a.CTID, Profile: a.Template.Profile, Origin: a.Origin, NoSecrets: a.NoSecrets,
 		CPUMillicores: a.Resources.CPUMillicores, MemoryBytes: a.Resources.MemoryBytes, DiskBytes: a.Resources.DiskBytes,
 		CreatedAt: a.CreatedAt,
 	}

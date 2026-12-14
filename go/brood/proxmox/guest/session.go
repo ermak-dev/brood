@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxmox/guest/sessionctl"
 	"brood.dev/go/brood/proxmox/relay"
 )
@@ -35,10 +36,10 @@ func ReceiveSession(ctx context.Context, req relay.SessionRequest) relay.Session
 	if err := lockPrivileges(); err != nil {
 		return relay.SessionResponse{Text: "session helper privilege lock failed", Outcome: "failed"}
 	}
-	switch req.Operation {
-	case updateReceiptOperation:
+	switch {
+	case req.Operation == updateReceiptOperation:
 		return checkUpdateReceipts(ctx, req.Arguments)
-	case "restart":
+	case command.ReplacesSession(req.Operation):
 		return sessionctl.RunWorkspace(ctx, req)
 	default:
 		return sessionctl.Run(ctx, req)
@@ -94,17 +95,15 @@ func newSessionHandlerWithSecrets(connection context.Context, refresh func(conte
 		if req.Operation == "session_terminal" {
 			return controller.Handle(ctx, req)
 		}
-		switch req.Operation {
-		case "slash", "restart":
+		if req.Operation == "slash" || command.ReplacesSession(req.Operation) {
 			return controller.Control(ctx, func() relay.SessionResponse {
-				if req.Operation == "restart" && !refreshSessionSecrets(ctx, connection, refresh) {
+				if command.ReplacesSession(req.Operation) && !refreshSessionSecrets(ctx, connection, refresh) {
 					return terminalFailure("project secrets refresh failed; session unchanged")
 				}
 				return run(ctx, req)
 			})
-		default:
-			return run(ctx, req)
 		}
+		return run(ctx, req)
 	}
 }
 
@@ -162,7 +161,7 @@ func runSessionHelper(parent context.Context, req relay.SessionRequest) relay.Se
 	if err := cmd.Start(); err != nil {
 		return fail("session helper unavailable")
 	}
-	uncertain := req.Operation == "slash" || req.Operation == "restart"
+	uncertain := req.Operation == "slash" || command.ReplacesSession(req.Operation)
 	if req.Operation == "session_terminal" {
 		var step sessionctl.TerminalStep
 		_ = json.Unmarshal(req.Arguments, &step)

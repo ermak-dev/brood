@@ -33,7 +33,16 @@ func sessionCommandTarget(inv command.Invocation, fallback string) (string, bool
 	if args.Name == "" {
 		return "", false, command.Refuse(nil, "name the agent")
 	}
-	return args.Name, inv.Name == "slash" || inv.Name == "restart", nil
+	return args.Name, inv.Name == "slash" || command.ReplacesSession(inv.Name), nil
+}
+
+// В базе оба способа запуска занимают одну и ту же бронь restart.
+// Для проверки права и отправки гостю остаётся исходная команда.
+func sessionReservation(name string) string {
+	if command.ReplacesSession(name) {
+		return "restart"
+	}
+	return name
 }
 
 func (m *provider) executeGuestSessionCommand(ctx context.Context, from store.Agent, inv command.Invocation) (command.Result, error) {
@@ -56,7 +65,7 @@ func (m *provider) executeGuestSessionCommand(ctx context.Context, from store.Ag
 	var reserve func(context.Context) (store.ActorOperation, error)
 	if mutate {
 		reserve = func(ctx context.Context) (store.ActorOperation, error) {
-			return m.server.store.AcquireActorSessionOperation(ctx, target, store.NewID(), caller, inv.Name, func(ctx context.Context) error {
+			return m.server.store.AcquireActorSessionOperation(ctx, target, store.NewID(), caller, sessionReservation(inv.Name), func(ctx context.Context) error {
 				current, _, err := m.authorizeCommandActorDurable(ctx, from)
 				if err != nil {
 					return err
@@ -103,7 +112,7 @@ func (s *Server) operatorSessionAuthority(ctx context.Context, userID, swarmID s
 	return ctx.Err()
 }
 
-// executeOperatorSessionCommand executes tail, slash and restart of a human,
+// executeOperatorSessionCommand executes tail, slash, restart and fresh of a human,
 // and the read-only terminal snapshot of the panel.
 func (s *Server) executeOperatorSessionCommand(ctx context.Context, userID, swarmID, caller string, inv command.Invocation) (command.Result, error) {
 	allowed, err := s.app.Can(ctx, userID, app.ActionManageSwarm, app.SwarmRes(swarmID))
@@ -139,7 +148,7 @@ func (s *Server) executeOperatorSessionTarget(ctx context.Context, userID, calle
 	var reserve func(context.Context) (store.ActorOperation, error)
 	if mutate {
 		reserve = func(ctx context.Context) (store.ActorOperation, error) {
-			return s.store.AcquireActorSessionOperation(ctx, target, store.NewID(), caller, inv.Name, func(ctx context.Context) error {
+			return s.store.AcquireActorSessionOperation(ctx, target, store.NewID(), caller, sessionReservation(inv.Name), func(ctx context.Context) error {
 				return s.authorizeSwarmManagerIntent(ctx, userID, swarmID)
 			})
 		}
@@ -151,7 +160,7 @@ func (s *Server) executeOperatorSessionTarget(ctx context.Context, userID, calle
 				return store.ActorOperation{}, err
 			}
 			defer release()
-			return s.store.AcquireOwnerActorOperation(ctx, target, store.NewID(), caller, inv.Name, func(ctx context.Context) error {
+			return s.store.AcquireOwnerActorOperation(ctx, target, store.NewID(), caller, sessionReservation(inv.Name), func(ctx context.Context) error {
 				return s.authorizeSwarmOwnerIntent(ctx, userID, swarmID)
 			})
 		}

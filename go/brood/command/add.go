@@ -8,4 +8,6 @@ var originArg = Arg{Name: "origin", Type: "string", Description: "SSH or HTTPS G
 // Absent means the default role; a master may add another master.
 var roleArg = Arg{Name: "role", Type: "string", Description: "Name of the agent role for the new agent, as the agents command shows it; defaults to the default role", MaxLength: 120}
 
-var addSpec = spec("add", "Create an agent in the swarm, with the default role or the named one. The agent gets its own container, and origin is cloned into its workspace.", false, false, true, requiredText("name"), originArg, roleArg)
+var noSecretsArg = Arg{Name: "no_secrets", Type: "boolean", Description: "Do not deliver project variables or files to this agent or its children. The swarm Git key is separate. Inherited if the caller has no project secrets."}
+
+var addSpec = spec("add", "Create an agent in the swarm, with the default role or the named one. The agent gets its own container, and origin is cloned into its workspace.", false, false, true, requiredText("name"), originArg, roleArg, noSecretsArg)

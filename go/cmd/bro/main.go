@@ -135,7 +135,7 @@ func (c *command) operatorCommand(ctx context.Context, args []string) error {
 		return c.add(ctx, rest)
 	case "rm", "reset":
 		return c.destroy(ctx, name, rest)
-	case "start", "stop", "restart":
+	case "start", "stop", "restart", "fresh":
 		return c.lifecycle(ctx, name, rest)
 	case "send":
 		return c.send(ctx, rest)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"brood.dev/go/brood/clientapi"
+	catalog "brood.dev/go/brood/command"
 )
 
 // Сервер меняет фазу агента за секунды: чаще опрашивать незачем.
@@ -295,6 +296,7 @@ func (c *command) add(ctx context.Context, args []string) error {
 	pool := flags.String("pool", "", "")
 	as := flags.String("role", "", "")
 	origin := flags.String("origin", "", "")
+	noSecrets := flags.Bool("no-secrets", false, "")
 	noWait := flags.Bool("no-wait", false, "")
 	names, err := parseArgs(flags, args, 0)
 	if err != nil {
@@ -307,7 +309,7 @@ func (c *command) add(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	request := clientapi.AgentRequest{Origin: *origin}
+	request := clientapi.AgentRequest{Origin: *origin, NoSecrets: *noSecrets}
 	if *as != "" {
 		roles, err := op.client.AgentRoles(ctx)
 		if err != nil {
@@ -457,16 +459,16 @@ func named(name string, err error) error {
 	return fmt.Errorf("%s: %s", name, describe(err))
 }
 
-// lifecycle — start, stop и restart: без подтверждения, рабочая копия цела.
+// lifecycle — start, stop, restart и fresh: без подтверждения, рабочая копия цела.
 func (c *command) lifecycle(ctx context.Context, action string, args []string) error {
 	names, err := parseArgs(newFlags(action), args, 0)
 	if err != nil {
 		return err
 	}
-	if len(names) == 0 || (action == "restart" && len(names) != 1) {
+	if len(names) == 0 || (catalog.ReplacesSession(action) && len(names) != 1) {
 		return fmt.Errorf("expected an agent name; see: bro %s --help", action)
 	}
-	done := map[string]string{"start": "starting", "stop": "stopping", "restart": "restarted the session of"}[action]
+	done := map[string]string{"start": "starting", "stop": "stopping", "restart": "restarted the session of", "fresh": "started a new conversation for"}[action]
 	for _, name := range names {
 		if _, err := c.invoke(ctx, action, map[string]any{"name": name}); err != nil {
 			return named(name, err)

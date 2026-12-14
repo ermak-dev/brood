@@ -12,10 +12,11 @@ import (
 )
 
 type actorCommandArguments struct {
-	Name    string `json:"name"`
-	Confirm bool   `json:"confirm"`
-	Origin  string `json:"origin"`
-	Role    string `json:"role"`
+	Name      string `json:"name"`
+	Confirm   bool   `json:"confirm"`
+	Origin    string `json:"origin"`
+	NoSecrets bool   `json:"no_secrets"`
+	Role      string `json:"role"`
 }
 
 func parseActorCommand(inv command.Invocation) (actorCommandArguments, error) {
@@ -102,6 +103,9 @@ func (m *provider) authorizeCommandTarget(ctx context.Context, original store.Ag
 	if err != nil {
 		return store.Agent{}, err
 	}
+	if from.NoSecrets && !target.NoSecrets {
+		return store.Agent{}, command.Refuse(app.ErrNotAllowed, "Agents without project secrets cannot access or manage agents with project secrets. Nothing changed; ask the operator.")
+	}
 	if target.Phase == "deleted" {
 		return store.Agent{}, app.ErrNotAllowed
 	}
@@ -135,6 +139,8 @@ func ownershipRefusal(from, target store.Agent, tool string) string {
 		return ""
 	}
 	switch tool {
+	case "fresh":
+		return fmt.Sprintf("agent %q cannot start fresh itself; ask the operator to start a new conversation; nothing changed", from.Name)
 	case "stop", "reset", "rm":
 		return fmt.Sprintf("agent %q does not %s itself; the operator does; nothing changed", from.Name, tool)
 	}
@@ -160,7 +166,7 @@ func (m *provider) executeLifecycleCommand(ctx context.Context, original store.A
 		if err != nil {
 			return command.Result{}, command.Refuse(nil, "The agent was not created: the pool of this master is no longer available. Ask the operator.")
 		}
-		a, err := m.server.createAgent(ctx, from.DelegatorID, sw, args.Name, pool, args.Role, args.Origin, &from)
+		a, err := m.server.createAgent(ctx, from.DelegatorID, sw, pool, agentInput{Name: args.Name, RoleID: args.Role, Origin: args.Origin, NoSecrets: args.NoSecrets}, &from)
 		if err != nil && a.UID == "" {
 			return command.Result{}, command.Refuse(nil, addRefusal(err))
 		}

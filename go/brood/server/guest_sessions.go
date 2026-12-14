@@ -44,8 +44,8 @@ func (m guestSessions) call(ctx context.Context, target store.Agent, caller stri
 			err = command.Refusef(nil, "it is unknown whether %s of agent %q completed; look at the agent with tail before retrying", inv.Name, target.Name)
 		}
 	}()
-	if reserve == nil && inv.Name == "restart" {
-		op, acquireErr := m.store.AcquireActorOperation(ctx, target.UID, target.Incarnation, store.NewID(), caller, inv.Name)
+	if reserve == nil && command.ReplacesSession(inv.Name) {
+		op, acquireErr := m.store.AcquireActorOperation(ctx, target.UID, target.Incarnation, store.NewID(), caller, sessionReservation(inv.Name))
 		if acquireErr != nil {
 			return result, actorCommandError(acquireErr)
 		}
@@ -76,6 +76,9 @@ func (m guestSessions) call(ctx context.Context, target store.Agent, caller stri
 	}
 	confirmed = reply.Outcome != "unknown" && reply.Outcome != "unconfirmed"
 	if !reply.OK {
+		if inv.Name == "fresh" && reply.Outcome == "unsupported" {
+			return command.Result{Outcome: reply.Outcome}, command.Refuse(nil, "The agent does not support fresh; nothing changed. Update brood-guest before retrying")
+		}
 		return command.Result{Outcome: reply.Outcome}, errors.New(reply.Text)
 	}
 	result = command.Result{Text: reply.Text, Outcome: reply.Outcome}

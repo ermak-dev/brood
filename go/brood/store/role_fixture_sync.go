@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // NULL сохраняет решение оператора удалить роль: следующая выкладка её не воскрешает.
@@ -85,6 +86,25 @@ func applyRoleFixtures(ctx context.Context, tx *sql.Tx, fixtures map[string]star
 	return nil
 }
 
+// ResolveAgentRole сравнивает имена без учёта регистра, в том числе кириллицу.
+func roleNameTaken(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM agent_roles`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(name, existing) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
 func applyRoleFixture(ctx context.Context, tx *sql.Tx, key string, next starterRole) error {
 	var id sql.NullString
 	var baseline string
@@ -99,6 +119,15 @@ func applyRoleFixture(ctx context.Context, tx *sql.Tx, key string, next starterR
 	}
 	role := next
 	if fresh {
+		taken, err := roleNameTaken(ctx, tx, next.Name)
+		if err != nil {
+			return err
+		}
+		if taken {
+			// Одноимённая роль администратора не становится встроенной даже после её удаления.
+			_, err = tx.ExecContext(ctx, `INSERT INTO role_fixtures VALUES(?,NULL,?)`, key, snapshot)
+			return err
+		}
 		id = sql.NullString{String: NewID(), Valid: true}
 	} else {
 		var old starterRole

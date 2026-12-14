@@ -2,7 +2,7 @@
  * brood: agents of the swarms the caller may see
  * (go/brood/server/api_actors.go, api_lists.go, agent_json.go).
  */
-import { request } from './http';
+import { BroodApiError, request } from './http';
 
 export type AgentAction = 'start' | 'stop' | 'reset';
 
@@ -30,6 +30,7 @@ export interface Agent {
   profile: string;
   /** The repository cloned into the workspace; '' when none. */
   origin: string;
+  noSecrets: boolean;
   /** What the pool gives the agent; 0 when unknown. */
   cpuMillicores: number;
   memoryBytes: number;
@@ -58,6 +59,7 @@ export interface NewAgent {
   pool: string;
   roleId: string;
   origin: string;
+  noSecrets: boolean;
 }
 
 interface WireAgent {
@@ -76,6 +78,7 @@ interface WireAgent {
   ctid: number;
   profile: string;
   origin: string;
+  noSecrets: boolean;
   cpuMillicores: number;
   memoryBytes: number;
   diskBytes: number;
@@ -111,16 +114,32 @@ export const agentsApi = {
     (await request<WireAgent[]>('GET', '/api/agents', undefined, signal)).map(fromWire),
   /** Names of the pools an agent of the swarm can be created in. */
   profiles: (swarm: string) => request<string[]>('GET', `${swarmPath(swarm)}/profiles`),
-  /** The server rejects any field beyond these four. */
-  create: (swarm: string, { name, pool, roleId, origin }: NewAgent) =>
+  create: (swarm: string, { name, pool, roleId, origin, noSecrets }: NewAgent) =>
     request<unknown>('POST', `${swarmPath(swarm)}/agents`, {
       name,
       pool,
       roleId,
       ...(origin ? { origin } : {}),
+      ...(noSecrets ? { noSecrets } : {}),
     }),
   act: (swarm: string, name: string, action: AgentAction) =>
     request<unknown>('POST', agentPath(swarm, name), { action }),
+  fresh: async (swarm: string, name: string, unknownOutcome: string) => {
+    let message = unknownOutcome;
+    try {
+      const result = await request<{ outcome: string }>('POST', '/api/commands/fresh', {
+        swarm_id: swarm,
+        arguments: { name },
+      });
+      if (result?.outcome === 'completed') return;
+    } catch (error) {
+      if (error instanceof BroodApiError) {
+        const reason = (error.body as { reason?: unknown } | null)?.reason;
+        if (typeof reason === 'string' && reason) message = reason;
+      }
+    }
+    throw new Error(message);
+  },
   remove: (swarm: string, name: string) => request<void>('DELETE', agentPath(swarm, name)),
   /** A GET here issues a short-lived terminal ticket and redirects to the terminal. */
   terminal: (swarm: string, name: string) =>
