@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { lockScroll, unlockScroll } from './scrollLock';
 
 export function useOverlayPresence(open: boolean, onClose: () => void, duration: number) {
@@ -12,7 +12,6 @@ export function useOverlayPresence(open: boolean, onClose: () => void, duration:
       setIsClosing(true);
       closeTimerRef.current = window.setTimeout(() => {
         setIsVisible(false);
-        setIsClosing(false);
         closeTimerRef.current = null;
         if (notifyParent) {
           onClose();
@@ -22,30 +21,30 @@ export function useOverlayPresence(open: boolean, onClose: () => void, duration:
     [onClose, duration]
   );
 
+  // Только смена open начинает переход. После onClose адрес может обновиться
+  // позже таймера: до этого панель должна оставаться в конечном кадре выхода.
+  const syncPresence = useEffectEvent(() => {
+    if (!open) {
+      if (isVisible) startClose(false);
+      return;
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setIsVisible(true);
+    setIsClosing(false);
+  });
+
   useEffect(() => {
     let cancelled = false;
-
-    if (open) {
-      if (closeTimerRef.current !== null) {
-        window.clearTimeout(closeTimerRef.current);
-        closeTimerRef.current = null;
-      }
-      queueMicrotask(() => {
-        if (cancelled) return;
-        setIsVisible(true);
-        setIsClosing(false);
-      });
-    } else if (isVisible) {
-      queueMicrotask(() => {
-        if (cancelled) return;
-        startClose(false);
-      });
-    }
-
+    queueMicrotask(() => {
+      if (!cancelled) syncPresence();
+    });
     return () => {
       cancelled = true;
     };
-  }, [open, isVisible, startClose]);
+  }, [open]);
 
   useEffect(() => {
     return () => {

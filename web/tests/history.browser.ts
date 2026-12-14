@@ -12,6 +12,7 @@ const unsaved = (run: string, nav: 'on' | 'off', outcome: string) => ({
 // offer the edit back when the editor reopens.
 const routerCancellable = ['managed', 'forward', 'push', 'app-back'];
 const cases = [
+  { page: 'sheet-e2e.html', expected: 'PASS exits=1 requests=1' },
   { page: 'history-e2e.html?run', expected: 'PASS back=250 forward=500 replace=500 tall=1200 direct=250' },
   ...['issue', 'direct-editor', 'managed', 'forward', 'push', 'app-back', 'script-back', 'typed-hash', 'write-denied'].flatMap((run) => [
     unsaved(run, 'on', run === 'script-back' ? 'restored' : 'prompted'),
