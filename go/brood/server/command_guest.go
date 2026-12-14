@@ -9,7 +9,11 @@ import (
 	"brood.dev/go/brood/store"
 )
 
-func commandSwarmResponse(result command.Result) relay.SwarmResponse {
+// При ошибке исход важен: запись могла остаться неподтверждённой.
+func commandSwarmResponse(result command.Result, err error) relay.SwarmResponse {
+	if err != nil {
+		return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
+	}
 	ok := true
 	switch result.Outcome {
 	case "unconfirmed", "unknown", "failed", "refused", "unsupported", "queued":
@@ -34,38 +38,18 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 		data, _ := json.Marshal(map[string]any{"mode": "agent", "self": from.Name, "role": m.server.agentRoleName(ctx, from.Role), "generation": from.Incarnation, "swarm_id": from.SwarmID, "relay": "connected"})
 		return relay.SwarmResponse{OK: true, Text: string(data), Data: data, Outcome: "completed"}
 	case "tail", "slash", "restart", "fresh":
-		result, err := m.executeGuestSessionCommand(ctx, from, inv)
-		if err != nil {
-			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
-		}
-		return commandSwarmResponse(result)
+		return commandSwarmResponse(m.executeGuestSessionCommand(ctx, from, inv))
 	case "agents":
-		result, err := m.server.agentRoster(ctx, from.SwarmID, from.Name)
-		if err != nil {
-			return relay.SwarmResponse{Text: err.Error()}
-		}
-		return commandSwarmResponse(result)
+		return commandSwarmResponse(m.server.agentRoster(ctx, from.SwarmID, from.Name))
 	case "add", "rm", "stop", "start", "reset":
-		result, err := m.executeLifecycleCommand(ctx, from, inv)
-		if err != nil {
-			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
-		}
-		return commandSwarmResponse(result)
+		return commandSwarmResponse(m.executeLifecycleCommand(ctx, from, inv))
 	case "memory_list", "memory_get", "memory_put", "memory_check":
 		if err := m.authorizeGuestPermission(ctx, from, inv.Name); err != nil {
 			return relay.SwarmResponse{Text: err.Error()}
 		}
-		result, err := m.server.executeMemory(ctx, from.SwarmID, "agent", from.Name, inv)
-		if err != nil {
-			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
-		}
-		return commandSwarmResponse(result)
+		return commandSwarmResponse(m.server.executeMemory(ctx, from.SwarmID, "agent", from.Name, inv))
 	case "artifact_publish", "artifact_get":
-		result, err := m.server.executeArtifactCommand(ctx, from.SwarmID, inv)
-		if err != nil {
-			return relay.SwarmResponse{Text: err.Error(), Outcome: result.Outcome}
-		}
-		return commandSwarmResponse(result)
+		return commandSwarmResponse(m.server.executeArtifactCommand(ctx, from.SwarmID, inv))
 	case "send":
 		var args struct {
 			To                string `json:"to"`
