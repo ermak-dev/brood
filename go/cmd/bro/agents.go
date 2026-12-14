@@ -23,6 +23,7 @@ const agentPollInterval = 2 * time.Second
 // agentRow — строка списка агентов: состав роя из каталога и размещение.
 type agentRow struct {
 	BlockedActions map[string]string `json:"blocked_actions,omitempty"`
+	NoSecrets      bool              `json:"no_secrets,omitempty"`
 
 	Name    string `json:"name"`
 	Swarm   string `json:"swarm,omitempty"`
@@ -88,6 +89,10 @@ func note(agent clientapi.Agent) string {
 	return agent.ErrorCode
 }
 
+func placement(a clientapi.Agent) agentRow {
+	return agentRow{Name: a.Name, Role: role(a.Role), State: a.Phase, Pool: a.Pool, CTID: a.CTID, Created: a.CreatedAt, BlockedActions: a.BlockedActions, Note: note(a), NoSecrets: a.NoSecrets}
+}
+
 // swarmRows соединяет состав роя с размещением его агентов.
 func (c *command) swarmRows(ctx context.Context, op *operator, swarm clientapi.Swarm) ([]agentRow, error) {
 	members, err := c.roster(ctx)
@@ -105,11 +110,12 @@ func (c *command) swarmRows(ctx context.Context, op *operator, swarm clientapi.S
 	rows := make([]agentRow, 0, len(members))
 	for _, m := range members {
 		agent := details[m.Name]
-		state := m.State
-		if agent.BlockedActions != nil {
-			state = agent.Phase
+		row := placement(agent)
+		row.Name, row.Role, row.work = m.Name, role(m.Role), m.work
+		if agent.BlockedActions == nil {
+			row.State = m.State
 		}
-		rows = append(rows, agentRow{Name: m.Name, Role: role(m.Role), State: state, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, BlockedActions: agent.BlockedActions, Note: note(agent), work: m.work})
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
@@ -117,7 +123,8 @@ func (c *command) swarmRows(ctx context.Context, op *operator, swarm clientapi.S
 func allRows(agents []clientapi.Agent) []agentRow {
 	rows := make([]agentRow, 0, len(agents))
 	for _, agent := range agents {
-		row := agentRow{Name: agent.Name, Swarm: agent.ProjectName + "/" + agent.SwarmName, Role: role(agent.Role), State: agent.Phase, Pool: agent.Pool, CTID: agent.CTID, Created: agent.CreatedAt, BlockedActions: agent.BlockedActions, Note: note(agent)}
+		row := placement(agent)
+		row.Swarm = agent.ProjectName + "/" + agent.SwarmName
 		if w := agent.Work; w != nil {
 			row.work = work{Activity: w.Activity, Detail: w.Detail, Branch: w.Branch, Uncommitted: w.Uncommitted, Unpushed: w.Unpushed, Model: w.Model, ReleaseID: w.ReleaseID}
 		}
