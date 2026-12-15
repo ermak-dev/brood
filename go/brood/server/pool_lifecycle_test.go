@@ -1,13 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/pem"
+	"log/slog"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"brood.dev/go/brood/app"
+	"brood.dev/go/brood/auth"
 	"brood.dev/go/brood/proxmox"
 	"brood.dev/go/brood/store"
 )
@@ -160,6 +164,53 @@ func TestPoolAndAllocationExclusion(t *testing.T) {
 		if leave, err := m.enterLifecycle(t.Context(), "a", "cluster"); err == nil {
 			leave()
 			t.Fatal("accepted work after close")
+		}
+	})
+}
+
+// Функция: измерение ожидания ключа жизненного цикла.
+// Требование: различать очередь пула и очередь VMID, включая отмену.
+// Реализация: замеряем каждый ключ отдельно, не записывая его значение.
+// Результат: готово, ожидание одного пула не задерживает другой.
+func TestLifecycleWaitLog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var buf bytes.Buffer
+		ctx := auth.WithLogger(t.Context(), slog.New(slog.NewTextHandler(&buf, nil)))
+		m := &provider{}
+		held, err := m.enterLifecycle(ctx, "first", "secret-cluster")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			leave, err := m.enterLifecycle(ctx, "first", "")
+			if err == nil {
+				leave()
+			}
+			done <- err
+		}()
+		synctest.Wait()
+		other, err := m.enterLifecycle(ctx, "other", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		other()
+		if buf.Len() != 0 {
+			t.Fatal(buf.String())
+		}
+		timeout, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if _, err = m.enterLifecycle(timeout, "other", "secret-cluster"); err != context.DeadlineExceeded {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		held()
+		if err = <-done; err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "scope=pool wait=2s canceled=false") || !strings.Contains(got, "scope=vmid wait=1s canceled=true") || strings.Contains(got, "secret-cluster") {
+			t.Fatal(got)
 		}
 	})
 }

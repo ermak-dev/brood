@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 )
 
 type gateEntry struct {
@@ -19,6 +20,10 @@ type keyedGates struct {
 // Единый порядок ключей не допускает взаимной блокировки. При отмене
 // нужно освободить и уже взятые ключи, и ссылку на ожидаемый.
 func (g *keyedGates) acquire(ctx context.Context, names ...string) (func(), error) {
+	return g.acquireMeasured(ctx, nil, names...)
+}
+
+func (g *keyedGates) acquireMeasured(ctx context.Context, report func(string, time.Duration, bool), names ...string) (func(), error) {
 	keys := append([]string(nil), names...)
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
@@ -49,12 +54,22 @@ func (g *keyedGates) acquire(ctx context.Context, names ...string) (func(), erro
 			}
 			g.mu.Unlock()
 		}
+		var start time.Time
+		if report != nil {
+			start = time.Now()
+		}
 		select {
 		case <-e.ready:
+			if report != nil {
+				report(key, time.Since(start), false)
+			}
 			releases = append(releases, func() { e.ready <- struct{}{}; drop() })
 		case <-ctx.Done():
 			drop()
 			release()
+			if report != nil {
+				report(key, time.Since(start), true)
+			}
 			return nil, ctx.Err()
 		}
 	}
