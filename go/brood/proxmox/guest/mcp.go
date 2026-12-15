@@ -57,6 +57,10 @@ func (e relayExecutor) Execute(ctx context.Context, invocation command.Invocatio
 	var converted command.Result
 	_ = json.Unmarshal(wire, &converted)
 	agentSend := command.AgentSend(request.Tool, request.Arguments)
+	if agentSend && converted.Outcome == command.DeliveryQueued {
+		// В протоколе v1 очередь передаётся с ok=false: это не отказ и не повод повторить.
+		return converted, nil
+	}
 	if agentSend {
 		converted.Outcome = command.GuestSendOutcome(result.OK, converted.Outcome)
 	}

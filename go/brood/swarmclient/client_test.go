@@ -84,7 +84,7 @@ func TestSendDelivery(t *testing.T) {
 		}()
 		got, err := exchange(t.Context(), client, command.Invocation{Name: "send", Arguments: json.RawMessage(`{"to":"peer","message":"hello"}`)})
 		client.Close()
-		if got.Outcome != want || (err == nil) != (want == "delivered") {
+		if got.Outcome != want || (err == nil) != (want == "delivered" || want == "queued") {
 			t.Errorf("%s: %+v %v", wire, got, err)
 		}
 	}

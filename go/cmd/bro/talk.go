@@ -73,7 +73,7 @@ func delivery(name string, result catalog.Result, err error) (verdict string, de
 	case err == nil && result.Outcome == catalog.DeliveryQueued:
 		// Сессия занята: сообщение стоит в её очереди и будет прочитано
 		// в конце хода. Повтор дал бы дубль.
-		return result.Text + "; check with: bro tail " + name, false, nil
+		return result.Text + "; check with: bro tail " + name, true, nil
 	case err == nil:
 		return unconfirmed, false, nil
 	case errors.As(err, &refusal) && refusal.Unconfirmed:

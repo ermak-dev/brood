@@ -183,7 +183,7 @@ func TestSendDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := responses(t, &out)[1]["result"].(map[string]any)
-		if calls != 1 || r["isError"] != (outcome != "delivered") || r["structuredContent"].(map[string]any)["outcome"] != outcome {
+		if calls != 1 || r["isError"] != (outcome != "delivered" && outcome != "queued") || r["structuredContent"].(map[string]any)["outcome"] != outcome {
 			t.Errorf("calls=%d result=%v", calls, r)
 		}
 	}

@@ -199,3 +199,13 @@ func TestMCPAttachmentStaysLocal(t *testing.T) {
 		t.Fatalf("%v: %s", err, out.String())
 	}
 }
+
+func TestQueuedLegacyReceipt(t *testing.T) {
+	e := relayExecutor{call: func(context.Context, relay.SwarmRequest) relay.SwarmResponse {
+		return relay.SwarmResponse{Text: "in queue", Outcome: "queued"}
+	}}
+	result, err := e.Execute(t.Context(), command.Invocation{Name: "send", Arguments: json.RawMessage(`{"to":"agent","message":"hello"}`)})
+	if err != nil || result.Outcome != "queued" {
+		t.Fatal(result, err)
+	}
+}
