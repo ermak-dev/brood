@@ -260,6 +260,10 @@ func (s *Server) Handler() http.Handler {
 
 // mount регистрирует маршруты сервера.
 func (s *Server) mount() {
+	s.mux.HandleFunc("GET /api/inbox", s.handleInbox)
+	s.mux.HandleFunc("GET /api/inbox/{id}", s.handleInbox)
+	s.mux.HandleFunc("POST /api/inbox/{id}/read", s.handleInbox)
+	s.mux.HandleFunc("POST /api/inbox/{id}/reply", s.handleInbox)
 	s.mux.HandleFunc("POST /api/commands/{tool}", s.handleCommand)
 	// Проба готовности и панель — до аутентификации (mount в mux до
 	// middleware, но healthz обрабатывается здесь же, анонимно).

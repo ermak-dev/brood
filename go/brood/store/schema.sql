@@ -56,6 +56,7 @@ CREATE TABLE telegram_artifact_replies (
     swarm_id   TEXT NOT NULL REFERENCES swarms(id) ON DELETE CASCADE,
     actor      TEXT NOT NULL,
     version_id TEXT NOT NULL REFERENCES swarm_artifact_versions(id) ON DELETE CASCADE,
+    generation INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (session_id, message_id)
 );
 

@@ -19,6 +19,7 @@ type schemaModule struct {
 // требуют создания родительских таблиц раньше дочерних.
 var schemaModules = []schemaModule{
 	{id: "core", create: func() string { return currentSchema + ";" + liveSwarmNameIndex }, verify: verifyCoreSchema},
+	{id: "inbox", create: inboxDDL, verify: verifyInbox},
 	{id: "memory", create: func() string { return memorySchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, memorySchema) }},
 	{id: "project-capacity", create: func() string { return projectCapacitySchema }, verify: verifyProjectCapacitySchema},
 	{id: "agent-roles", create: func() string { return agentRoleSchema + ";" + agentRoleDefaultIndex }, verify: verifyAgentRoleSchema},
@@ -92,6 +93,12 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 	case version == 117 && want == schemaVersion:
 		if _, err := tx.ExecContext(ctx, memorySchema+`; ALTER TABLE agents ADD COLUMN no_secrets INTEGER NOT NULL DEFAULT 0 CHECK (no_secrets IN (0,1)); PRAGMA user_version=118`); err != nil {
 			return fmt.Errorf("migrate swarm memory and secret delivery: %w", err)
+		}
+		fallthrough
+	case version == 118 && want == schemaVersion:
+		// Поколение старых ответов неизвестно: ноль не совпадёт с живым агентом.
+		if _, err := tx.ExecContext(ctx, inboxDDL()+`; ALTER TABLE telegram_artifact_replies ADD COLUMN generation INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=119`); err != nil {
+			return fmt.Errorf("migrate owner inbox: %w", err)
 		}
 		fallthrough
 	case version == want:

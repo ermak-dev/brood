@@ -34,25 +34,19 @@ func (m *provider) enableSwarmMessages() {
 // swarmMessageRouter возвращает роутер: отправитель уже авторизован хабом,
 // здесь проверяется адресат (тот же рой, живой актор) и выполняется доставка.
 func (m *provider) swarmMessageRouter() relay.MessageRouter {
-	return func(fromUID string, req relay.MessageRequest) relay.MessageResponse {
+	return func(fromUID string, generation int64, req relay.MessageRequest) relay.MessageResponse {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		from, err := m.server.store.GetAgent(ctx, fromUID)
-		if err != nil || from.Phase == "deleted" {
+		if err != nil || from.Incarnation != generation || from.Phase == "deleted" {
 			return relay.MessageResponse{NotSent: true, Verdict: "sender is not an active agent"}
 		}
 		if req.From != from.Name {
 			return relay.MessageResponse{NotSent: true, Verdict: "from does not match the sending agent"}
 		}
 		if req.To == telegramOperator {
-			// Адресат operator — владелец роя; канал к нему — Telegram.
-			if m.server.telegramChannel == nil {
-				return relay.MessageResponse{OK: false, Verdict: "the operator channel is not configured"}
-			}
-			if err := m.server.telegramChannel.toOwner(ctx, from, req.Body); err != nil {
-				return relay.MessageResponse{OK: false, Verdict: "not delivered to the operator: " + err.Error()}
-			}
-			return relay.MessageResponse{OK: true, Verdict: "delivered to the operator's Telegram chat"}
+			res := m.sendToInbox(ctx, from, req.Body, "")
+			return relay.MessageResponse{OK: res.OK, Verdict: res.Text}
 		}
 		to, err := m.server.store.LookupAgent(ctx, from.SwarmID, req.To)
 		if err != nil {

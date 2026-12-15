@@ -21,9 +21,10 @@ import (
 )
 
 type telegramInput struct {
-	text   string
-	file   telegram.File
-	client *telegram.Client
+	ownerReply bool
+	text       string
+	file       telegram.File
+	client     *telegram.Client
 }
 
 type telegramTransfer struct {
@@ -152,7 +153,7 @@ func (c *telegramChannel) serveAttachment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ctx = context.WithValue(ctx, telegramOutboundBindingKey{}, chat)
-	if err := c.sendToOwner(ctx, a, upload.doc.Caption, "", &upload); err != nil {
+	if err := c.sendToOwner(ctx, a, upload.doc.Caption, "", &upload, ""); err != nil {
 		status := 400
 		if errors.Is(err, errAttachmentUnconfirmed) {
 			status = 502

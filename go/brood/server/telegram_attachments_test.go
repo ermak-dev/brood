@@ -79,9 +79,15 @@ func TestTelegramAttachments(t *testing.T) {
 		t.Fatal("link")
 	}
 	must(s.store.SetTelegramActor(ctx, "owner", chat.session, a.UID))
-	var sends atomic.Int32
+	var sends, notifications atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch path.Base(r.URL.Path) {
+		case "sendMessage":
+			if notifications.Add(1) > 1 {
+				w.WriteHeader(503)
+				return
+			}
+			io.WriteString(w, `{"ok":true,"result":{"message_id":18}}`)
 		case "getFile":
 			io.WriteString(w, `{"ok":true,"result":{"file_path":"files/blob"}}`)
 		case "blob":
@@ -205,11 +211,55 @@ func TestTelegramAttachments(t *testing.T) {
 	if w := request(stale, "", "file", "data"); w.Code != 401 {
 		t.Fatal("stale", w.Code)
 	}
+	// FEATURE: уведомление в чате не переносит ответ на новое поколение.
+	// SPEC: сохраняем точную версию и отказываем после сброса.
+	s.artifactOrigin = "https://test.invalid"
+	v, err := s.store.PublishArtifact(ctx, a.SwarmID, "draft", "text/plain", []byte("old"))
+	must(err)
+	args, _ := json.Marshal(sendArgs{To: "operator", Message: "review?", ArtifactVersionID: v.ID})
+	if res := s.provider.handleActorCommand(ctx, a, command.Invocation{Name: "send", Arguments: args}); !res.OK {
+		t.Fatal(res)
+	}
+	owner, err := s.store.GetUser(ctx, "owner")
+	must(err)
+	reply := func(id int64) {
+		s.telegramChannel.receiveReply(ctx, chat, owner, &telegram.Message{MessageID: id}, telegramInput{text: "approved"})
+	}
+	body = ""
+	reply(18)
+	if !strings.Contains(body, v.ID) {
+		t.Fatal(body)
+	}
+	if res := s.provider.handleActorCommand(ctx, a, command.Invocation{Name: "send", Arguments: json.RawMessage(`{"to":"operator","message":"next"}`)}); !res.OK || strings.Contains(res.Text, "notified") {
+		t.Fatal(res)
+	}
+	messages, err := s.store.ListInbox(ctx, "owner", 0)
+	must(err)
+	if notifications.Load() < 2 || len(messages) != 2 || messages[0].Message != "next" || messages[1].ArtifactVersionID != v.ID {
+		t.Fatal(messages)
+	}
 	role, err := s.store.GetAgentRole(ctx, a.Role)
 	must(err)
 	role.Permissions = []string{"agents"}
 	must(s.store.UpdateAgentRole(ctx, role))
+	if res := s.provider.swarmMessageRouter()(a.UID, a.Incarnation, relay.MessageRequest{From: a.Name, To: "operator", Body: "not allowed"}); res.OK || !strings.Contains(res.Verdict, "send:operator") {
+		t.Fatal(res)
+	}
 	if w := request(a, "", "file", "data"); w.Code != 403 || sends.Load() != 3 {
 		t.Fatal("role", w.Code, sends.Load())
+	}
+	reset, err := s.store.BeginAgentOperation(ctx, a.UID, a.Revision, "reset", "reset")
+	must(err)
+	reset, err = s.store.ConfirmAgentStage(ctx, a.UID, reset.Revision, "reset", "stop", "stopped")
+	must(err)
+	reset, err = s.store.ConfirmAgentReset(ctx, a.UID, reset.Revision, "reset", "fresh")
+	must(err)
+	_, err = s.store.ConfirmAgentStage(ctx, a.UID, reset.Revision, "reset", "create", "running")
+	must(err)
+	body = ""
+	reply(17)
+	reply(18)
+	if body != "" {
+		t.Fatal("reply delivered to replacement", body)
 	}
 }

@@ -9,7 +9,7 @@ import (
 func TestGuestCannotChooseServerDeliveryIdentityForRoutedMessage(t *testing.T) {
 	f := setup(t)
 	var routed atomic.Int32
-	f.h.SetMessageRouter(func(string, MessageRequest) MessageResponse {
+	f.h.SetMessageRouter(func(string, int64, MessageRequest) MessageResponse {
 		routed.Add(1)
 		return MessageResponse{OK: true, Verdict: "delivered"}
 	})

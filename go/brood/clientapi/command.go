@@ -73,7 +73,7 @@ func (e *CommandError) Error() string {
 // showsDetail узнаёт пути роёв, агентов и пулов: их detail пишет сервер для
 // человека, и CLI показывает его как есть.
 func showsDetail(path string) bool {
-	for _, prefix := range []string{"/api/swarms", "/api/agents", "/api/proxmox-pools"} {
+	for _, prefix := range []string{"/api/inbox", "/api/swarms", "/api/agents", "/api/proxmox-pools"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true
 		}

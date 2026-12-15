@@ -65,7 +65,10 @@ func telegramClipText(text string, limit int) string {
 }
 
 // telegramRoute хранит устойчивый адрес отправителя в рамках привязки.
-type telegramRoute struct{ session, swarmID, actorUID string }
+type telegramRoute struct {
+	session, swarmID, actorUID string
+	generation                 int64
+}
 
 type telegramChannel struct {
 	server *Server
@@ -241,8 +244,10 @@ func (c *telegramChannel) receive(ctx context.Context, chat telegramChat, m *tel
 func (c *telegramChannel) receiveReply(ctx context.Context, chat telegramChat, user store.User, reply *telegram.Message, input telegramInput) telegramResponse {
 	artifact, err := c.server.store.GetTelegramArtifactReply(ctx, chat.session, reply.MessageID)
 	var swarmID, actorUID string
+	var generation int64
 	switch {
 	case err == nil:
+		generation = artifact.Generation
 		swarmID, actorUID = artifact.SwarmID, artifact.ActorUID
 		if _, _, slash := telegramCommand(input.text); !slash || input.client != nil {
 			input.text += "\n\n[brood] This operator reply is about artifact version " + c.server.artifactURL(swarmID, artifact.VersionID)
@@ -254,17 +259,19 @@ func (c *telegramChannel) receiveReply(ctx context.Context, chat telegramChat, u
 		if !ok {
 			return telegramResponse{text: "The original recipient could not be confirmed. Nothing was sent. Ask the agent to send a new message."}
 		}
+		generation = route.generation
 		swarmID, actorUID = route.swarmID, route.actorUID
 	}
 	a, actorErr := c.server.store.GetAgent(ctx, actorUID)
 	sw, swarmErr := c.server.store.GetSwarm(ctx, swarmID)
-	if actorErr != nil || swarmErr != nil || a.SwarmID != sw.ID || !telegramCanMessage(user, sw) || !c.available(a) {
+	if actorErr != nil || swarmErr != nil || a.Incarnation != generation || a.SwarmID != sw.ID || sw.OwnerID != user.ID || !telegramCanMessage(user, sw) || !c.available(a) {
 		return telegramResponse{text: "The original recipient of this reply is unavailable. Nothing was sent."}
 	}
 	project, err := c.server.store.GetProject(ctx, sw.ProjectID)
 	if err != nil {
 		return telegramResponse{text: "The original recipient could not be confirmed. Nothing was sent."}
 	}
+	input.ownerReply = true
 	response, _ := c.deliver(ctx, chat, user, telegramRecipient{a, project.Name + "/" + sw.Name + "/" + a.Name}, input)
 	return response
 }
@@ -282,7 +289,7 @@ func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user s
 		}
 		current, err := st.GetUser(ctx, chat.userID)
 		sw, swarmErr := st.GetSwarm(ctx, target.SwarmID)
-		if err != nil || swarmErr != nil || !telegramCanMessage(current, sw) {
+		if err != nil || swarmErr != nil || !telegramCanMessage(current, sw) || (input.ownerReply && sw.OwnerID != current.ID) {
 			return app.ErrNotAllowed
 		}
 		a, err := resolve(ctx)
@@ -527,15 +534,15 @@ func (c *telegramChannel) useCallback(ctx context.Context, chat telegramChat, da
 // toOwner отправляет сообщение агента владельцу его роя в привязанный чат.
 // Ошибка несёт причину для отправителя, без подробностей Telegram.
 func (c *telegramChannel) toOwner(ctx context.Context, from store.Agent, body string) error {
-	return c.sendToOwner(ctx, from, body, "", nil)
+	return c.sendToOwner(ctx, from, body, "", nil, "")
 }
 
-func (c *telegramChannel) sendToOwner(ctx context.Context, from store.Agent, body, versionID string, upload *telegramUpload) error {
+func (c *telegramChannel) sendToOwner(ctx context.Context, from store.Agent, body, versionID string, upload *telegramUpload, expectedOwner string) error {
 	if strings.TrimSpace(body) == "" {
 		return errors.New("message is empty")
 	}
 	sw, err := c.server.store.GetSwarm(ctx, from.SwarmID)
-	if err != nil || sw.State != "active" {
+	if err != nil || sw.State != "active" || (expectedOwner != "" && sw.OwnerID != expectedOwner) {
 		return errors.New("swarm is not active")
 	}
 	link, err := c.server.store.GetTelegramLink(ctx, sw.OwnerID)
@@ -565,7 +572,7 @@ func (c *telegramChannel) sendToOwner(ctx context.Context, from store.Agent, bod
 		return c.sendArtifactNotice(ctx, client, link, from, body, versionID)
 	}
 	text := strings.ToValidUTF8(from.Name+": "+body, "?")
-	route := telegramRoute{session: chat.session, swarmID: sw.ID, actorUID: from.UID}
+	route := telegramRoute{session: chat.session, swarmID: sw.ID, actorUID: from.UID, generation: from.Incarnation}
 	if upload != nil {
 		if telegram.TextLength(text) > telegram.CaptionLimit {
 			return errors.New("attachment not sent; shorten the caption to fit 1024 characters including the agent name")

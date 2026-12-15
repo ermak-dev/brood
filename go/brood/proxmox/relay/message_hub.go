@@ -11,15 +11,15 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// MessageRouter применяет запрос гостя к соседу по рою. UID — уже
-// авторизованный отправитель; роутер проверяет рой и адрес на стороне
+// MessageRouter применяет запрос гостя к соседу по рою. UID и поколение
+// взяты из соединения отправителя; роутер проверяет рой и адрес на стороне
 // сервера и возвращает вердикт адресату. Реализация обязана быть
 // bounded: запрос не больше MaxMessageBytes, ожидание задаёт гость.
-type MessageRouter func(fromUID string, req MessageRequest) MessageResponse
+type MessageRouter func(fromUID string, generation int64, req MessageRequest) MessageResponse
 
 // serveMessage обрабатывает один канал brood-swarm-msg: запрос лежит в
 // ExtraData, вердикт возвращается одним JSON-объектом в канал.
-func serveMessage(router MessageRouter, fromUID string, ch ssh.NewChannel) {
+func serveMessage(router MessageRouter, from identity, ch ssh.NewChannel) {
 	if len(ch.ExtraData()) == 0 || len(ch.ExtraData()) > MaxMessageBytes {
 		ch.Reject(ssh.Prohibited, "invalid swarm message frame")
 		return
@@ -39,7 +39,7 @@ func serveMessage(router MessageRouter, fromUID string, ch ssh.NewChannel) {
 	}
 	defer stream.Close()
 	go ssh.DiscardRequests(reqs)
-	resp := router(fromUID, req)
+	resp := router(from.uid, from.generation, req)
 	if !resp.OK && resp.Verdict == "" {
 		resp.Verdict = "swarm message refused"
 	}

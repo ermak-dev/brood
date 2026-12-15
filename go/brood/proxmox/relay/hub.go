@@ -264,7 +264,7 @@ func (h *Hub) serveChannels(p *peer, channels <-chan ssh.NewChannel) {
 		}
 		go func(c ssh.NewChannel) {
 			defer func() { <-slots }()
-			serveMessage(router, p.id.uid, c)
+			serveMessage(router, p.id, c)
 		}(c)
 	}
 }
