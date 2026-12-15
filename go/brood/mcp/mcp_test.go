@@ -122,10 +122,7 @@ func TestServeRejectsInvalidAndUnavailableTools(t *testing.T) {
 	}
 }
 
-// FEATURE: Guest discovery advertises start/reset with honest hints (#149).
-// SPEC: Guest tools/list has 18 tools; start is neither read-only nor
-// destructive, reset is destructive.
-func TestGuestDiscoveryStartResetHints(t *testing.T) {
+func TestGuestDiscoveryExcludesDestructiveActions(t *testing.T) {
 	var out bytes.Buffer
 	input := handshake + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n"
 	if err := Serve(context.Background(), strings.NewReader(input), &out, nil, GuestSpecs()); err != nil {
@@ -133,12 +130,13 @@ func TestGuestDiscoveryStartResetHints(t *testing.T) {
 	}
 	all := responses(t, &out)
 	tools := all[1]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 18 {
-		t.Fatalf("guest tools=%d", len(tools))
-	}
-	want := map[string]bool{"start": false, "fresh": false, "reset": true}
+
+	want := map[string]bool{"start": false, "fresh": false}
 	for _, raw := range tools {
 		tool := raw.(map[string]any)
+		if tool["name"] == "rm" || tool["name"] == "reset" {
+			t.Errorf("guest can destroy a workspace: %s", tool["name"])
+		}
 		destructive, ok := want[tool["name"].(string)]
 		if !ok {
 			continue

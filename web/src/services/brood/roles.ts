@@ -19,8 +19,6 @@ export const ROLE_PERMISSIONS = [
   'restart',
   'fresh',
   'slash',
-  'reset',
-  'rm',
 ] as const;
 
 export const DELEGATED_ROLE_PERMISSIONS: ReadonlySet<string> = new Set([
@@ -31,8 +29,6 @@ export const DELEGATED_ROLE_PERMISSIONS: ReadonlySet<string> = new Set([
   'restart',
   'fresh',
   'slash',
-  'reset',
-  'rm',
 ]);
 
 export interface RoleInput {
