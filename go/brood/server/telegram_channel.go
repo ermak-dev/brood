@@ -317,7 +317,7 @@ func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user s
 		}
 	}
 	switch {
-	case err == nil && result.Outcome == "completed":
+	case err == nil && result.Outcome == command.Delivered:
 		return telegramResponse{}, false
 	case err == nil && result.Outcome == "queued":
 		// Сессия занята: сообщение стоит в её очереди и будет прочитано в

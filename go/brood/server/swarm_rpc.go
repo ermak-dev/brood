@@ -59,6 +59,9 @@ func (m *provider) authorizeMaster(ctx context.Context, original store.Agent) er
 
 func (m *provider) handleSwarmRequest(ctx context.Context, uid string, generation int64, req relay.SwarmRequest) relay.SwarmResponse {
 	refused := relay.SwarmResponse{Text: "swarm operation refused"}
+	if req.Tool == "send" {
+		refused.Outcome = command.DeliveryRejected
+	}
 	from, err := m.server.store.GetAgent(ctx, uid)
 	if err != nil || from.Incarnation != generation || from.Phase == "deleted" || from.Desired != "running" || from.Operation != "start" {
 		return refused
@@ -90,20 +93,12 @@ func (m *provider) sendFromAgent(ctx context.Context, from store.Agent, name, me
 	}
 	to, err := m.server.store.LookupAgent(ctx, from.SwarmID, name)
 	if err != nil || to.UID == from.UID || to.Phase == "deleted" {
-		return relay.SwarmResponse{Text: fmt.Sprintf("not sent: %q is not another agent of this swarm; list the agents with agents", name)}
+		return relay.SwarmResponse{Outcome: command.DeliveryRejected, Text: fmt.Sprintf("not sent: %q is not another agent of this swarm; list the agents with agents", name)}
 	}
 	if m.hub == nil || !m.hub.Connected(to.UID, to.Incarnation) || m.deliverMessage == nil {
-		return relay.SwarmResponse{Text: fmt.Sprintf("not sent: agent %q is not connected; check its state with agents", name)}
+		return relay.SwarmResponse{Outcome: command.DeliveryRejected, Text: fmt.Sprintf("not sent: agent %q is not connected; check its state with agents", name)}
 	}
 	body := message + fmt.Sprintf("\n\n[brood] This message is from agent %q of your swarm. To answer, use send with to=%q. The agents command lists the agents of the swarm.", from.Name, from.Name)
 	response, err := m.deliverMessage(ctx, to.UID, to.Incarnation, relay.MessageRequest{To: to.Name, From: from.Name, Body: body, WaitSec: wait})
-	if err != nil {
-		return relay.SwarmResponse{Text: fmt.Sprintf("agent %q did not confirm the delivery; the message may have arrived, check before sending again", name)}
-	}
-	// queued: сессия адресата выполняет ход, сообщение стоит в её очереди и
-	// будет прочитано в конце хода (#341). Отправитель читает вердикт гостя.
-	if response.Queued {
-		return relay.SwarmResponse{Text: response.Verdict, Outcome: "queued"}
-	}
-	return relay.SwarmResponse{OK: response.OK, Text: response.Verdict}
+	return commandSwarmResponse(messageResult(response, err), nil)
 }

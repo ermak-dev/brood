@@ -32,27 +32,31 @@ type sendArgs struct {
 }
 
 func (s *Server) sendOperatorCommand(ctx context.Context, userID, swarmID string, inv command.Invocation) (command.Result, error) {
+	rejected := command.Result{Outcome: command.DeliveryRejected}
 	allowed, err := s.app.Can(ctx, userID, app.ActionManageSwarm, app.SwarmRes(swarmID))
 	if err != nil {
-		return command.Result{}, err
+		return rejected, err
 	}
 	if !allowed {
-		return command.Result{}, app.ErrNotAllowed
+		return rejected, app.ErrNotAllowed
 	}
 	var args sendArgs
 	if json.Unmarshal(inv.Arguments, &args) != nil {
-		return command.Result{}, command.Refuse(nil, "send needs to and message; nothing was sent")
+		return rejected, command.Refuse(nil, "send needs to and message; nothing was sent")
 	}
 	if args.File != nil || args.Photo != nil {
-		return command.Result{}, command.Refuse(nil, "attachments must be sent from inside the agent; nothing was sent")
+		return rejected, command.Refuse(nil, "attachments must be sent from inside the agent; nothing was sent")
 	}
 	if args.ArtifactVersionID != "" {
-		return command.Result{}, command.Refuse(nil, "only agents can attach a version to a notice for the operator; nothing was sent")
+		return rejected, command.Refuse(nil, "only agents can attach a version to a notice for the operator; nothing was sent")
 	}
 	byName := func(ctx context.Context) (store.Agent, error) {
 		return s.store.LookupAgent(ctx, swarmID, args.To)
 	}
-	result, _, err := s.deliverOperatorMessage(ctx, userID, swarmID, byName, args.Message, args.WaitSeconds)
+	result, sent, err := s.deliverOperatorMessage(ctx, userID, swarmID, byName, args.Message, args.WaitSeconds)
+	if !sent {
+		result.Outcome = command.DeliveryRejected
+	}
 	if errors.Is(err, errMessageNotSent) {
 		// send сам не повторяет: оператор видит вердикт гостя.
 		return result, nil
@@ -115,27 +119,26 @@ func (s *Server) deliverToActor(ctx context.Context, swarmID string, resolve fun
 	actors = append(append([]string(nil), actors...), target.UID)
 	ctx = context.WithValue(ctx, messageSubmissionKey{}, messageSubmission{actors: actors, authorize: authorize})
 	response, err := s.provider.deliverMessage(ctx, target.UID, target.Incarnation, msg)
-	// notSent вместе с OK противоречив: доставку подтверждает OK.
-	unsent := err == nil && response.NotSent && !response.OK
+	result := messageResult(response, err)
+	unsent := result.Outcome == command.DeliveryRejected
 	authErr := authorize(ctx)
 	current, targetErr := s.store.GetAgent(ctx, target.UID)
 	if authErr != nil || targetErr != nil || current.Incarnation != target.Incarnation {
-		return command.Result{}, !unsent, app.ErrNotAllowed
+		return command.Result{Outcome: command.DeliveryUnknown}, !unsent, app.ErrNotAllowed
 	}
 	if unsent {
-		return command.Result{Text: response.Verdict, Outcome: "unconfirmed"}, false, errMessageNotSent
+		return result, false, errMessageNotSent
 	}
 	if err != nil {
-		return command.Result{Outcome: "unconfirmed"}, true, errDeliveryUnconfirmed
+		return result, true, errDeliveryUnconfirmed
 	}
-	// queued: сообщение в очереди занятой сессии, вердикт гостя объясняет
-	// исход (#341). Не отказ: отправитель читает текст и не повторяет.
-	if response.Queued {
-		return command.Result{Text: response.Verdict, Outcome: "queued"}, true, nil
+	return result, true, nil
+}
+
+// Потеря ответа не доказывает отказ. Не выдаём ошибку транспорта за вердикт гостя.
+func messageResult(response relay.MessageResponse, err error) command.Result {
+	if err != nil {
+		return command.Result{Outcome: command.DeliveryUnknown, Text: errDeliveryUnconfirmed.Error()}
 	}
-	outcome := "completed"
-	if !response.OK {
-		outcome = "unconfirmed"
-	}
-	return command.Result{Text: response.Verdict, Outcome: outcome}, true, nil
+	return command.Result{Text: response.Verdict, Outcome: string(response.Delivery())}
 }

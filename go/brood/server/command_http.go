@@ -228,17 +228,37 @@ func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
 		caller += fmt.Sprintf(":%x", sha256.Sum256([]byte(cookie.Value)))
 	}
 	commandContext := s.webCommandContext(r, user.ID)
+	typedSend := inv.Name == "send" && r.Header.Get("X-Brood-Delivery-Outcomes") == "1"
+	uncertain := "unconfirmed"
+	if typedSend {
+		uncertain = command.DeliveryUnknown
+	}
 	result, err := s.executeOperatorCommand(commandContext, user.ID, scope, caller, inv)
 	if err != nil {
+		if result.Outcome == command.DeliveryRejected {
+			w.Header().Set("X-Brood-Command-Outcome", command.DeliveryRejected)
+		}
 		if result.Outcome == "unconfirmed" || result.Outcome == "unknown" {
-			w.Header().Set("X-Brood-Command-Outcome", "unconfirmed")
+			w.Header().Set("X-Brood-Command-Outcome", uncertain)
 		}
 		writeCommandError(w, r, err)
 		return
 	}
 	if !s.validProxySession(r) {
+		if inv.Name == "send" {
+			w.Header().Set("X-Brood-Command-Outcome", uncertain)
+		}
 		writeDetail(w, 403, "command session authorization changed")
 		return
+	}
+	// Старый bro знает только completed, queued и unconfirmed для send.
+	if inv.Name == "send" && !typedSend {
+		switch result.Outcome {
+		case command.Delivered:
+			result.Outcome = "completed"
+		case command.DeliveryRejected, command.DeliveryUnknown:
+			result.Outcome = "unconfirmed"
+		}
 	}
 	if result.Outcome == "ok" || result.Outcome == "complete" {
 		result.Outcome = "completed"

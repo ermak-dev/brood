@@ -64,3 +64,28 @@ func TestExchangeRejectsOversizedAndPartialResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestSendDelivery(t *testing.T) {
+	for wire, want := range map[string]string{
+		`{"ok":true,"text":"input","outcome":"submitted"}`:   "unknown",
+		`{"ok":false,"text":"lost","outcome":"delivered"}`:   "unknown",
+		`{"ok":true,"text":"receipt","outcome":"delivered"}`: "delivered",
+		`{"ok":true,"text":"receipt"}`:                       "delivered",
+		`{"ok":false,"text":"offline"}`:                      "unknown",
+		`{"ok":false,"text":"busy","outcome":"queued"}`:      "queued",
+		`{"ok":false,"text":"offline","outcome":"rejected"}`: "rejected",
+		`{`: "unknown",
+	} {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			_, _ = bufio.NewReader(server).ReadBytes('\n')
+			_, _ = io.WriteString(server, wire+"\n")
+		}()
+		got, err := exchange(t.Context(), client, command.Invocation{Name: "send", Arguments: json.RawMessage(`{"to":"peer","message":"hello"}`)})
+		client.Close()
+		if got.Outcome != want || (err == nil) != (want == "delivered") {
+			t.Errorf("%s: %+v %v", wire, got, err)
+		}
+	}
+}

@@ -140,7 +140,7 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, executor comm
 						fail(-32602, err.Error())
 						break
 					}
-					failed := err != nil || result.Outcome == "unconfirmed"
+					failed := err != nil || result.Outcome == "unconfirmed" || (invocation.Name == "send" && result.DeliveryUnconfirmed())
 					if err != nil {
 						result.Text = err.Error()
 					}

@@ -337,6 +337,10 @@ func (c *Client) callReader(ctx context.Context, method, path string, body io.Re
 			refusal := &CommandError{Status: resp.StatusCode, Reason: publicCommandRefusal(resp.Body), text: statusErr.Error()}
 			outcome := resp.Header.Get("X-Brood-Command-Outcome")
 			refusal.Unconfirmed = outcome == "unconfirmed" || outcome == "unknown"
+			// Старый сервер мог вернуть 403 уже после доставки, при повторной проверке прав.
+			if path == "/api/commands/send" && outcome != "rejected" && (resp.StatusCode == http.StatusForbidden || resp.StatusCode >= 500) {
+				refusal.Unconfirmed = true
+			}
 			return refusal
 		} else if showsDetail(path) {
 			if detail := publicDetail(resp.Body); detail != "" {
@@ -388,6 +392,9 @@ func (c *Client) request(ctx context.Context, method, path string, body io.Reade
 	req.ContentLength = size
 	if media != "" {
 		req.Header.Set("Content-Type", media)
+		if path == "/api/commands/send" {
+			req.Header.Set("X-Brood-Delivery-Outcomes", "1")
+		}
 	}
 	if method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions {
 		req.Header.Set("Origin", c.origin)

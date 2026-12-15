@@ -69,3 +69,10 @@ func TestBrokerResponseEnvelope(t *testing.T) {
 		})
 	}
 }
+
+func TestSendDeliveryDisconnected(t *testing.T) {
+	got := callSwarmBroker(t.Context(), filepath.Join(t.TempDir(), "missing.sock"), relay.SwarmRequest{Tool: "send", Arguments: []byte(`{"to":"peer","message":"hello"}`)})
+	if got.Outcome != "rejected" || got.OK {
+		t.Fatal(got)
+	}
+}

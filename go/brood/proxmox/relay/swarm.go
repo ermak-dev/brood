@@ -27,6 +27,14 @@ type SwarmResponse struct {
 	Outcome string          `json:"outcome,omitempty"`
 }
 
+// Compatible keeps successful deliveries readable by v1 brokers and clients.
+func (r SwarmResponse) Compatible() SwarmResponse {
+	if r.OK && r.Outcome == command.Delivered {
+		r.Outcome = "confirmed"
+	}
+	return r
+}
+
 // DecodeSwarmResponse validates the envelope independently of display text.
 // Replies without an outcome require nonempty text.
 func DecodeSwarmResponse(data []byte) (SwarmResponse, bool) {
@@ -59,7 +67,7 @@ func DecodeSwarmResponse(data []byte) (SwarmResponse, bool) {
 	}
 	if response.OK {
 		switch response.Outcome {
-		case "ok", "complete", "completed", "accepted", "confirmed", "not_retried", "submitted":
+		case command.Delivered, "ok", "complete", "completed", "accepted", "confirmed", "not_retried", "submitted":
 		default:
 			return SwarmResponse{}, false
 		}
@@ -169,6 +177,8 @@ func (h *Hub) serveSwarmRequests(p *peer, requests <-chan *ssh.Request) {
 			_ = req.Reply(false, nil)
 			continue
 		}
+		// Декодер v1 знает confirmed, но отвергает новый успешный исход.
+		response = response.Compatible()
 		data, err := json.Marshal(response)
 		if err != nil || len(data) > MaxMessageBytes {
 			_ = req.Reply(false, nil)
@@ -182,6 +192,10 @@ func swarmCaller(conn ssh.Conn, session context.Context) SwarmCaller {
 	slots := make(chan struct{}, MaxMessagesInFlight)
 	return func(ctx context.Context, req SwarmRequest) SwarmResponse {
 		failed := SwarmResponse{Text: "swarm service unavailable or request refused"}
+		agentSend := command.AgentSend(req.Tool, req.Arguments)
+		if agentSend {
+			failed = SwarmResponse{Outcome: command.DeliveryRejected, Text: "not sent: swarm service unavailable; check the connection"}
+		}
 		if !validSwarmRequest(req) || ctx.Err() != nil || session.Err() != nil {
 			return failed
 		}
@@ -192,7 +206,10 @@ func swarmCaller(conn ssh.Conn, session context.Context) SwarmCaller {
 		select {
 		case slots <- struct{}{}:
 		default:
-			return SwarmResponse{Text: "swarm request limit reached"}
+			return SwarmResponse{Outcome: failed.Outcome, Text: "swarm request limit reached"}
+		}
+		if agentSend {
+			failed = SwarmResponse{Outcome: command.DeliveryUnknown, Text: "delivery unknown; check with tail before resending"}
 		}
 		done := make(chan SwarmResponse, 1)
 		go func() {
@@ -203,12 +220,21 @@ func swarmCaller(conn ssh.Conn, session context.Context) SwarmCaller {
 				done <- failed
 				return
 			}
+			if agentSend {
+				response.Outcome = command.GuestSendOutcome(response.OK, response.Outcome)
+				if response.Outcome == command.DeliveryUnknown {
+					response.OK = false
+				}
+			}
 			done <- response
 		}()
 		select {
 		case response := <-done:
 			return response
 		case <-ctx.Done():
+			if agentSend {
+				return failed
+			}
 			return SwarmResponse{Text: "swarm request timed out; outcome unknown"}
 		case <-session.Done():
 			return failed

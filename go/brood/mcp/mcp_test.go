@@ -169,3 +169,22 @@ func TestServeFrameLimit(t *testing.T) {
 		t.Fatal("oversized frame accepted")
 	}
 }
+
+func TestSendDelivery(t *testing.T) {
+	for _, outcome := range []string{"rejected", "queued", "delivered", "unknown"} {
+		var out bytes.Buffer
+		calls := 0
+		input := handshake + `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send","arguments":{"to":"peer","message":"hello"}}}` + "\n"
+		err := Serve(t.Context(), strings.NewReader(input), &out, executorFunc(func(context.Context, command.Invocation) (command.Result, error) {
+			calls++
+			return command.Result{Text: "receipt", Outcome: outcome}, nil
+		}), command.Specs())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := responses(t, &out)[1]["result"].(map[string]any)
+		if calls != 1 || r["isError"] != (outcome != "delivered") || r["structuredContent"].(map[string]any)["outcome"] != outcome {
+			t.Errorf("calls=%d result=%v", calls, r)
+		}
+	}
+}

@@ -39,6 +39,9 @@ func (c Client) Execute(ctx context.Context, invocation command.Invocation) (com
 	}
 	conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socketPath)
 	if err != nil {
+		if command.AgentSend(invocation.Name, invocation.Arguments) {
+			return command.Result{Outcome: command.DeliveryRejected}, errors.New("not sent: swarm broker unavailable; check the connection")
+		}
 		return command.Result{}, errors.New("swarm broker unavailable")
 	}
 	defer conn.Close()
@@ -131,7 +134,7 @@ func decodeResponse(data []byte) (responseEnvelope, bool) {
 	}
 	if response.OK {
 		switch response.Outcome {
-		case "ok", "complete", "completed", "accepted", "confirmed", "not_retried", "submitted":
+		case command.Delivered, "ok", "complete", "completed", "accepted", "confirmed", "not_retried", "submitted":
 		default:
 			return responseEnvelope{}, false
 		}
@@ -140,7 +143,11 @@ func decodeResponse(data []byte) (responseEnvelope, bool) {
 }
 
 func exchange(ctx context.Context, conn net.Conn, invocation command.Invocation) (command.Result, error) {
+	agentSend := command.AgentSend(invocation.Name, invocation.Arguments)
 	failed := func() (command.Result, error) {
+		if agentSend {
+			return command.Result{Outcome: command.DeliveryUnknown}, errors.New("delivery unknown; check with tail before resending")
+		}
 		return command.Result{Outcome: "unconfirmed"}, errors.New("swarm broker unavailable; outcome unconfirmed")
 	}
 	request, err := NewRequest(invocation)
@@ -167,7 +174,10 @@ func exchange(ctx context.Context, conn net.Conn, invocation command.Invocation)
 		return failed()
 	}
 	result := command.Result{Text: response.Text, Data: response.Data, Outcome: response.Outcome}
-	if !response.OK {
+	if agentSend {
+		result.Outcome = command.GuestSendOutcome(response.OK, response.Outcome)
+	}
+	if !response.OK || (agentSend && result.DeliveryUnconfirmed()) {
 		return result, errors.New(response.Text)
 	}
 	return result, nil

@@ -42,7 +42,7 @@ func TestSwarmRoundTripAcrossTwoGuestConnections(t *testing.T) {
 		if err != nil {
 			return SwarmResponse{Text: "unconfirmed"}
 		}
-		return SwarmResponse{OK: result.OK, Text: result.Verdict}
+		return SwarmResponse{OK: result.OK, Text: result.Verdict, Outcome: string(result.Delivery())}
 	})
 	calls := make(chan SwarmCaller, 1)
 	received := make(chan MessageRequest, 1)
@@ -79,7 +79,7 @@ func TestSwarmRoundTripAcrossTwoGuestConnections(t *testing.T) {
 	requestCtx, stop := context.WithTimeout(ctx, 3*time.Second)
 	defer stop()
 	result := call(requestCtx, SwarmRequest{Tool: "send", Arguments: json.RawMessage(`{"to":"receiver","message":"synthetic swarm round trip"}`)})
-	if !result.OK || result.Text != "delivered" {
+	if result.Outcome != "delivered" || !result.OK || result.Text != "delivered" {
 		t.Fatalf("result: %+v", result)
 	}
 	select {

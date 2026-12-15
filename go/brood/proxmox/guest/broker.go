@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxmox/relay"
 	"golang.org/x/sys/unix"
 )
@@ -141,6 +142,9 @@ func (b *SwarmBroker) serveConn(c *net.UnixConn) {
 	response := relay.SwarmResponse{Text: "swarm request refused or relay is disconnected"}
 	var session *brokerSession
 	if err == nil && valid {
+		if command.AgentSend(req.Tool, req.Arguments) {
+			response.Outcome = command.DeliveryRejected
+		}
 		b.mu.Lock()
 		session = b.session
 		b.mu.Unlock()
@@ -151,7 +155,7 @@ func (b *SwarmBroker) serveConn(c *net.UnixConn) {
 		}
 	}
 	_ = c.SetWriteDeadline(time.Now().Add(3 * time.Second))
-	encoded, err := json.Marshal(response)
+	encoded, err := json.Marshal(response.Compatible())
 	if err == nil && len(encoded) <= relay.MaxMessageBytes {
 		_, _ = c.Write(append(encoded, '\n'))
 	}
@@ -167,6 +171,10 @@ func CallSwarm(ctx context.Context, req relay.SwarmRequest) relay.SwarmResponse 
 
 func callSwarmBroker(ctx context.Context, path string, req relay.SwarmRequest) relay.SwarmResponse {
 	failed := relay.SwarmResponse{Text: "swarm broker unavailable"}
+	agentSend := command.AgentSend(req.Tool, req.Arguments)
+	if agentSend {
+		failed = relay.SwarmResponse{Outcome: command.DeliveryRejected, Text: "not sent: swarm broker unavailable; check the connection"}
+	}
 	data, err := json.Marshal(req)
 	if err != nil || len(data) > relay.MaxMessageBytes {
 		return failed
@@ -183,6 +191,9 @@ func callSwarmBroker(ctx context.Context, path string, req relay.SwarmRequest) r
 		deadline = end
 	}
 	_ = c.SetDeadline(deadline)
+	if agentSend {
+		failed = relay.SwarmResponse{Outcome: command.DeliveryUnknown, Text: "delivery unknown; check with tail before resending"}
+	}
 	if _, err = c.Write(append(data, '\n')); err != nil {
 		return failed
 	}

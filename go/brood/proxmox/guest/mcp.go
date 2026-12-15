@@ -56,7 +56,11 @@ func (e relayExecutor) Execute(ctx context.Context, invocation command.Invocatio
 	wire, _ := json.Marshal(result)
 	var converted command.Result
 	_ = json.Unmarshal(wire, &converted)
-	if !result.OK {
+	agentSend := command.AgentSend(request.Tool, request.Arguments)
+	if agentSend {
+		converted.Outcome = command.GuestSendOutcome(result.OK, converted.Outcome)
+	}
+	if !result.OK || (agentSend && converted.DeliveryUnconfirmed()) {
 		return converted, errors.New(result.Text)
 	}
 	return converted, nil
