@@ -756,7 +756,7 @@ func (p *telegramPoller) handle(ctx context.Context, u telegram.Update) {
 	}
 	if chat.linked() {
 		p.noteSender(ctx, chat, m.From)
-		response := p.bots.channel.receive(ctx, chat, m)
+		response := p.bots.channel.receive(ctx, chat, m, p.client)
 		p.respond(ctx, chat, response)
 		return
 	}

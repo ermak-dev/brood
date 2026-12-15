@@ -14,7 +14,7 @@ import (
 	"brood.dev/go/brood/swarmclient"
 )
 
-// ServeMCP is the supervisor entry point of the catalog-backed MCP lifecycle. The supplied caller remains the only authority.
+// ServeMCP is the supervisor entry point of the catalog-backed MCP lifecycle. Attachments use the local authenticated gateway.
 func ServeMCP(ctx context.Context, input io.Reader, output io.Writer, call relay.SwarmCaller) error {
 	return mcp.Serve(ctx, input, output, relayExecutor{call: call}, mcp.GuestSpecs())
 }
@@ -35,6 +35,9 @@ func (e relayExecutor) ListGuestTools(ctx context.Context) ([]string, error) {
 }
 
 func (e relayExecutor) Execute(ctx context.Context, invocation command.Invocation) (command.Result, error) {
+	if result, handled, err := (swarmclient.Client{}).SendAttachment(ctx, invocation); handled {
+		return result, err
+	}
 	request, err := swarmclient.NewRequest(invocation)
 	if err != nil {
 		return command.Result{}, err

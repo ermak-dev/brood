@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxmox/guest/ptysession"
 	"brood.dev/go/brood/proxmox/relay"
 )
@@ -97,6 +98,9 @@ func decodeArgs(raw []byte, dst any) error {
 func control(s string) bool { return strings.IndexFunc(s, unicode.IsControl) >= 0 }
 
 func (e *engine) handle(ctx context.Context, req relay.SessionRequest) relay.SessionResponse {
+	if req.Operation == command.AttachmentOperation {
+		return receiveAttachment(ctx, req.Arguments, "/tmp", "http://127.0.0.1:8317")
+	}
 	if req.Operation == "session_terminal" {
 		return e.terminal(ctx, req.Arguments)
 	}

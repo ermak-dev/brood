@@ -34,6 +34,9 @@ type Message struct {
 	Chat           Chat     `json:"chat"`
 	Date           int64    `json:"date"`
 	Text           string   `json:"text,omitempty"`
+	Caption        string   `json:"caption,omitempty"`
+	Document       *File    `json:"document,omitempty"`
+	Photo          []File   `json:"photo,omitempty"`
 	ReplyToMessage *Message `json:"reply_to_message,omitempty"`
 }
 

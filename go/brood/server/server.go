@@ -10,11 +10,13 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"brood.dev/go/brood/actormodel"
 	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/auth"
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxy"
 	"brood.dev/go/brood/store"
 )
@@ -214,6 +216,10 @@ func (s *Server) Close() error {
 func (s *Server) Handler() http.Handler {
 	browser := s.agentViewHandler(s.browserProtection())
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, command.AttachmentPrefix) {
+			s.telegramChannel.serveAttachment(w, r)
+			return
+		}
 		if publicGuestSessionEventPath(r.URL.Path) {
 			s.serveGuestSessionEvent(w, r)
 			return

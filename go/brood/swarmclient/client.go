@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"time"
 
 	"brood.dev/go/brood/command"
@@ -17,9 +18,9 @@ import (
 const socketPath = "/run/brood/swarm.sock"
 const maxFrameBytes = 128 * 1024
 
-// Client always uses the fixed guest socket. A broker failure never authorizes
+// Client uses the fixed guest socket or the local attachment gateway. A broker failure never authorizes
 // operator fallback or selecting another identity or endpoint.
-type Client struct{}
+type Client struct{ transport http.RoundTripper }
 
 func (c Client) ListGuestTools(ctx context.Context) ([]string, error) {
 	result, err := c.Execute(ctx, command.Invocation{Name: command.GuestToolList})
@@ -32,7 +33,10 @@ func (c Client) ListGuestTools(ctx context.Context) ([]string, error) {
 }
 
 // Execute sends one validated guest command to the local supervisor broker.
-func (Client) Execute(ctx context.Context, invocation command.Invocation) (command.Result, error) {
+func (c Client) Execute(ctx context.Context, invocation command.Invocation) (command.Result, error) {
+	if result, handled, err := c.SendAttachment(ctx, invocation); handled {
+		return result, err
+	}
 	conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "unix", socketPath)
 	if err != nil {
 		return command.Result{}, errors.New("swarm broker unavailable")
