@@ -37,6 +37,9 @@ var (
 
 func topics() []topic {
 	return []topic{
+		{group: groupWork, name: "inbox", synopsis: "inbox [list|read|reply]", summary: "read messages from agents in your swarms",
+			usage: "bro inbox list [--before ID] [--json]\n       bro inbox read ID [--json]\n       bro inbox reply ID MESSAGE",
+			about: "List up to 50 previews, newest first. Read marks a message as read. Reply targets only the original agent generation and artifact version.", example: "bro inbox reply 7 'Approved'"},
 		{group: groupSession, name: "login", synopsis: "login [SERVER]", summary: "log in and remember the server",
 			usage: "bro login [SERVER] [--ca FILE]",
 			about: "Asks for the user name and the password and stores the session for the\nserver. Passwords are never saved. Without SERVER, the last server is used.",
@@ -218,11 +221,11 @@ func findTopic(args []string) (topic, bool) {
 	return topic{}, false
 }
 
-// wantsHelp сообщает, что команду просят о справке. В send после имени
-// агента идёт сообщение, и -h в нём — слово человека.
+// wantsHelp сообщает, что команду просят о справке. В send и inbox reply
+// после адресата идёт сообщение, и -h в нём — слово человека.
 func wantsHelp(name string, rest []string) bool {
 	for i, arg := range rest {
-		if arg == "--" || (name == "send" && i > 0) {
+		if arg == "--" || (name == "send" && i > 0) || (name == "inbox" && i > 1 && rest[0] == "reply") {
 			return false
 		}
 		if arg == "--help" || arg == "-h" {

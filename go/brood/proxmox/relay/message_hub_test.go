@@ -43,7 +43,10 @@ func sendMessage(t *testing.T, f *fixture, conn ssh.Conn, req MessageRequest) (M
 func TestSwarmMessageRoutedThroughHub(t *testing.T) {
 	f := setup(t)
 	seen := make(chan MessageRequest, 1)
-	f.h.SetMessageRouter(func(fromUID string, req MessageRequest) MessageResponse {
+	f.h.SetMessageRouter(func(fromUID string, generation int64, req MessageRequest) MessageResponse {
+		if generation != f.cfg.Generation {
+			t.Error(generation)
+		}
 		if fromUID != "actor-uid" {
 			t.Errorf("sender identity: %q", fromUID)
 		}
@@ -80,7 +83,7 @@ func TestSwarmMessageRejectedWithoutRouterAndOnBadFrames(t *testing.T) {
 	if _, _, err := conn.OpenChannel(messageChannel, []byte(`{"to":"a","from":"b","body":"c"}`)); err == nil {
 		t.Fatal("message channel accepted without router")
 	}
-	f.h.SetMessageRouter(func(string, MessageRequest) MessageResponse {
+	f.h.SetMessageRouter(func(string, int64, MessageRequest) MessageResponse {
 		return MessageResponse{OK: true, Verdict: "ok"}
 	})
 	// Кадр-мусор и пустые поля отвергаются до роутера.
@@ -101,7 +104,7 @@ func TestSwarmMessageRejectedWithoutRouterAndOnBadFrames(t *testing.T) {
 
 func TestSwarmMessageFailureVerdictIsText(t *testing.T) {
 	f := setup(t)
-	f.h.SetMessageRouter(func(string, MessageRequest) MessageResponse {
+	f.h.SetMessageRouter(func(string, int64, MessageRequest) MessageResponse {
 		return MessageResponse{OK: false, Verdict: "recipient is offline"}
 	})
 	start(t, f, f.cfg)

@@ -11,7 +11,9 @@ import (
 // SPEC: the server derives identity; malformed requests and revoked peers fail closed.
 func TestInboundMessageRechecksCurrentAuthorization(t *testing.T) {
 	f := setup(t)
-	f.h.SetMessageRouter(func(string, MessageRequest) MessageResponse { return MessageResponse{OK: true, Verdict: "unexpected"} })
+	f.h.SetMessageRouter(func(string, int64, MessageRequest) MessageResponse {
+		return MessageResponse{OK: true, Verdict: "unexpected"}
+	})
 	conn, _ := rawSSH(t, f, testToken)
 	f.current.Store(false)
 	frame, _ := encodeMessageFrame(MessageRequest{To: "peer", From: "actor", Body: "hello"})

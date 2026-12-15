@@ -54,7 +54,7 @@ func TestMessageResponseOversizeAccumulationRefused(t *testing.T) {
 
 func TestDialMessageCancelKeepsRecipientConnection(t *testing.T) {
 	f := setup(t)
-	f.h.SetMessageRouter(func(string, MessageRequest) MessageResponse {
+	f.h.SetMessageRouter(func(string, int64, MessageRequest) MessageResponse {
 		return MessageResponse{OK: true, Verdict: "ok"}
 	})
 	start(t, f, f.cfg)

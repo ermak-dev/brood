@@ -32,7 +32,7 @@ func (c *telegramChannel) sendArtifactNotice(ctx context.Context, client *telegr
 	if err != nil {
 		return errors.New("Telegram did not confirm the artifact notice; check before resending. The version remains saved")
 	}
-	err = c.server.store.RememberTelegramArtifactReply(ctx, session, sent.MessageID, store.TelegramArtifactReply{SwarmID: from.SwarmID, ActorUID: from.UID, VersionID: v.ID})
+	err = c.server.store.RememberTelegramArtifactReply(ctx, session, sent.MessageID, store.TelegramArtifactReply{SwarmID: from.SwarmID, ActorUID: from.UID, Generation: from.Incarnation, VersionID: v.ID})
 	if err != nil {
 		return errors.New("the notice was sent but its reply could not be linked; send a new notice for the same saved version")
 	}

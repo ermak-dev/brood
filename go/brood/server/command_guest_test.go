@@ -100,13 +100,13 @@ func TestSendDeliveryLegacyRouter(t *testing.T) {
 	}
 	route := s.provider.swarmMessageRouter()
 	req := relay.MessageRequest{From: "sender", To: "peer", Body: "hello"}
-	if got := route(from.UID, req); !got.NotSent {
+	if got := route(from.UID, from.Incarnation, req); !got.NotSent {
 		t.Error(got)
 	}
 	s.provider.deliverMessage = func(context.Context, string, int64, relay.MessageRequest) (relay.MessageResponse, error) {
 		return relay.MessageResponse{NotSent: true, Verdict: "offline"}, nil
 	}
-	if got := route(from.UID, req); !got.NotSent || got.Verdict != "offline" {
+	if got := route(from.UID, from.Incarnation, req); !got.NotSent || got.Verdict != "offline" {
 		t.Error(got)
 	}
 }

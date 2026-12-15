@@ -81,16 +81,8 @@ func (m *provider) handleSwarmRequest(ctx context.Context, uid string, generatio
 	return m.handleActorCommand(ctx, from, inv)
 }
 
-// sendFromAgent delivers a message of agent from to another agent of its
-// swarm, or to the human owner of the swarm when to is operator.
+// sendFromAgent delivers a message to another agent in the same swarm.
 func (m *provider) sendFromAgent(ctx context.Context, from store.Agent, name, message string, wait int) relay.SwarmResponse {
-	if name == telegramOperator {
-		// Адресат operator — владелец роя; канал к нему — Telegram.
-		if err := m.server.telegramChannel.toOwner(ctx, from, message); err != nil {
-			return relay.SwarmResponse{Text: "not delivered to the operator: " + err.Error()}
-		}
-		return relay.SwarmResponse{OK: true, Text: "delivered to the operator's Telegram chat"}
-	}
 	to, err := m.server.store.LookupAgent(ctx, from.SwarmID, name)
 	if err != nil || to.UID == from.UID || to.Phase == "deleted" {
 		return relay.SwarmResponse{Outcome: command.DeliveryRejected, Text: fmt.Sprintf("not sent: %q is not another agent of this swarm; list the agents with agents", name)}
