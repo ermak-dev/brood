@@ -34,6 +34,8 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 		}
 	}
 	switch inv.Name {
+	case "assign", "assignments", "accept", "block", "report":
+		return commandSwarmResponse(m.server.executeAssignment(ctx, from.SwarmID, "", &from, inv))
 	case "diagnose":
 		data, _ := json.Marshal(map[string]any{"mode": "agent", "self": from.Name, "role": m.server.agentRoleName(ctx, from.Role), "generation": from.Incarnation, "swarm_id": from.SwarmID, "relay": "connected"})
 		return relay.SwarmResponse{OK: true, Text: string(data), Data: data, Outcome: "completed"}

@@ -42,6 +42,7 @@ const agentWorkParallel = 16
 type agentWork struct {
 	Session     string `json:"session,omitempty"`
 	Workspace   string `json:"workspace,omitempty"`
+	Assignment  string `json:"assignment,omitempty"`
 	Activity    string `json:"activity"`
 	Detail      string `json:"detail,omitempty"`
 	Branch      string `json:"branch,omitempty"`
@@ -173,6 +174,15 @@ func (m *provider) askAgentWork(ctx context.Context, a store.Agent) agentWork {
 	return workVerdict(status, a.Origin != "")
 }
 
+func withAssignment(work agentWork, state string) agentWork {
+	work.Assignment = state
+	if state != "" && work.Activity == workFree {
+		work.Activity = workIdle
+		work.Detail = "open assignment: " + state + "; check assignments before delegating"
+	}
+	return work
+}
+
 // agentWorks reports the work of the running agents among rows, by UID;
 // the others have no entry. fresh asks every agent again instead of reading
 // a recent answer. An agent without a saved model shows the model of its role.
@@ -189,7 +199,7 @@ func (m *provider) agentWorks(ctx context.Context, rows []store.AgentListRow, fr
 		if !fresh {
 			if work, ok := m.works.get(a); ok {
 				mu.Lock()
-				works[a.UID] = work
+				works[a.UID] = withAssignment(work, row.AssignmentState)
 				mu.Unlock()
 				continue
 			}
@@ -216,7 +226,7 @@ func (m *provider) agentWorks(ctx context.Context, rows []store.AgentListRow, fr
 			}
 			m.works.put(a, work)
 			mu.Lock()
-			works[a.UID] = work
+			works[a.UID] = withAssignment(work, row.AssignmentState)
 			mu.Unlock()
 		}()
 	}

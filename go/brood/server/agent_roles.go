@@ -76,7 +76,7 @@ func (s *Server) handleAgentRoles(w http.ResponseWriter, r *http.Request) {
 		for _, permission := range role.Permissions {
 			key, _, scoped := strings.Cut(permission, ":")
 			spec, exists := command.Lookup(key)
-			valid := exists && spec.Guest && ((key == "send" || key == "tail") == scoped)
+			valid := exists && spec.Guest && assignmentPermission(key) == "" && ((key == "send" || key == "tail") == scoped)
 			if scoped {
 				valid = valid && slices.Contains([]string{"send:agents", "send:operator", "tail:self", "tail:swarm"}, permission)
 			}
@@ -212,6 +212,8 @@ func (m *provider) guestToolList(ctx context.Context, from store.Agent) relay.Sw
 		}
 		var enabled bool
 		switch spec.ToolName {
+		case "assign", "assignments", "accept", "block", "report":
+			enabled = slices.Contains(role.Permissions, assignmentPermission(spec.ToolName)) && (spec.ToolName != "assign" || manages && slices.Contains(role.Permissions, "add"))
 		case "send":
 			enabled = slices.Contains(role.Permissions, "send:agents") || slices.Contains(role.Permissions, "send:operator")
 		case "tail":
