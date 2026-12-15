@@ -57,6 +57,8 @@ func RunSessionHook(ctx context.Context, input io.Reader) {
 	}
 	var in struct {
 		Event        string `json:"hook_event_name"`
+		Source       string `json:"source"`
+		Reason       string `json:"reason"`
 		SessionID    string `json:"session_id"`
 		AgentID      string `json:"agent_id"`
 		Notification string `json:"notification_type"`
@@ -73,9 +75,18 @@ func RunSessionHook(ctx context.Context, input io.Reader) {
 	switch in.Event {
 	case "SessionStart":
 		hook.Signal = "start"
+		switch in.Source {
+		case "clear", "resume", "compact":
+			hook.Source = in.Source
+		}
+	case "SessionEnd":
+		hook.Signal = "end"
+		if in.Reason == "clear" {
+			hook.Reason = in.Reason
+		}
 	case "UserPromptSubmit":
 		hook.Signal = "prompt"
-	case "Stop", "SessionEnd":
+	case "Stop":
 		hook.Signal = "idle"
 	case "StopFailure":
 		hook.Signal, hook.ErrorCode = "failure", ptysession.SessionErrorCode(in.Error)
