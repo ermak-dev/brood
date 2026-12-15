@@ -175,3 +175,24 @@ func TestMCPRejectsUninitializedUnknownAndSpoofedArguments(t *testing.T) {
 		t.Fatalf("responses: %s", out.String())
 	}
 }
+
+// FEATURE: Локальная обработка вложений гостевого MCP.
+// SPEC: Путь файла не попадает в обычную команду брокера даже при отказе.
+// RESULT: IMPLEMENTED — путь обрабатывается в госте до обращения к брокеру.
+// STATUS: DONE
+func TestMCPAttachmentStaysLocal(t *testing.T) {
+	input := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send","arguments":{"to":"operator","message":"hello","file":"/dev/null"}}}
+`
+	var out bytes.Buffer
+	err := ServeMCP(t.Context(), strings.NewReader(input), &out, func(_ context.Context, req relay.SwarmRequest) relay.SwarmResponse {
+		if req.Tool != command.GuestToolList {
+			t.Errorf("unexpected broker call: %s", req.Tool)
+		}
+		return relay.SwarmResponse{OK: true, Data: json.RawMessage(`["send"]`)}
+	})
+	if err != nil || !strings.Contains(out.String(), "attachment not sent") || strings.Contains(out.String(), "/dev/null") {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+}

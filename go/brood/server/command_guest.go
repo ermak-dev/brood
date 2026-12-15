@@ -51,13 +51,10 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 	case "artifact_publish", "artifact_get":
 		return commandSwarmResponse(m.server.executeArtifactCommand(ctx, from.SwarmID, inv))
 	case "send":
-		var args struct {
-			To                string `json:"to"`
-			Message           string `json:"message"`
-			WaitSeconds       int    `json:"wait_seconds"`
-			ArtifactVersionID string `json:"artifact_version_id"`
+		var args sendArgs
+		if json.Unmarshal(inv.Arguments, &args) != nil || args.File != nil || args.Photo != nil {
+			return relay.SwarmResponse{Text: "invalid send request; use the current guest client for attachments; nothing was sent"}
 		}
-		_ = json.Unmarshal(inv.Arguments, &args)
 		permission := "send:agents"
 		if args.To == telegramOperator {
 			permission = "send:operator"
@@ -69,7 +66,7 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 			if args.To != telegramOperator {
 				return relay.SwarmResponse{Text: "artifact_version_id is only for operator notifications; pass the version ID in the assignment to an agent"}
 			}
-			if err := m.server.telegramChannel.sendArtifact(ctx, from, args.Message, args.ArtifactVersionID); err != nil {
+			if err := m.server.telegramChannel.sendToOwner(ctx, from, args.Message, args.ArtifactVersionID, nil); err != nil {
 				return relay.SwarmResponse{Text: err.Error()}
 			}
 			return relay.SwarmResponse{OK: true, Text: "artifact notice delivered to the operator; waiting for a reply is separate"}

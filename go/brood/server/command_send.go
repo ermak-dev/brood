@@ -23,6 +23,14 @@ var (
 // send показывает вердикт гостя, как прежде, ответ на запрос роя — failed.
 var errMessageNotSent = errors.New("the agent refused the message before it was sent")
 
+type sendArgs struct {
+	File, Photo       *string
+	To                string `json:"to"`
+	Message           string `json:"message"`
+	WaitSeconds       int    `json:"wait_seconds"`
+	ArtifactVersionID string `json:"artifact_version_id"`
+}
+
 func (s *Server) sendOperatorCommand(ctx context.Context, userID, swarmID string, inv command.Invocation) (command.Result, error) {
 	allowed, err := s.app.Can(ctx, userID, app.ActionManageSwarm, app.SwarmRes(swarmID))
 	if err != nil {
@@ -31,14 +39,12 @@ func (s *Server) sendOperatorCommand(ctx context.Context, userID, swarmID string
 	if !allowed {
 		return command.Result{}, app.ErrNotAllowed
 	}
-	var args struct {
-		To                string `json:"to"`
-		Message           string `json:"message"`
-		WaitSeconds       int    `json:"wait_seconds"`
-		ArtifactVersionID string `json:"artifact_version_id"`
-	}
+	var args sendArgs
 	if json.Unmarshal(inv.Arguments, &args) != nil {
 		return command.Result{}, command.Refuse(nil, "send needs to and message; nothing was sent")
+	}
+	if args.File != nil || args.Photo != nil {
+		return command.Result{}, command.Refuse(nil, "attachments must be sent from inside the agent; nothing was sent")
 	}
 	if args.ArtifactVersionID != "" {
 		return command.Result{}, command.Refuse(nil, "only agents can attach a version to a notice for the operator; nothing was sent")

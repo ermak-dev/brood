@@ -154,6 +154,7 @@ bro reset agent-1
 | Команда | Что делает |
 | --- | --- |
 | `bro attach NAME [--view] [-s SWARM]` | Открыть консоль агента в этом терминале |
+| `bro --guest send operator MESSAGE (--file PATH \| --photo PATH)` | Только из контейнера: [документ или фото в Telegram](TELEGRAM.md#документы-и-фотографии) с подписью |
 | `bro send [--wait SECONDS] [-s SWARM] NAME MESSAGE...` | Отправить сообщение агенту |
 | `bro tail NAME [-n LINES] [-f] [--grep TEXT] [-s SWARM]` | Показать последние строки вывода агента |
 | `bro slash NAME COMMAND [-s SWARM]` | Отправить слэш-команду в сессию агента |

@@ -28,7 +28,7 @@ const (
 	telegramRouteLimit      = 256
 	telegramChoicesPage     = 8
 	telegramUseCallback     = "use:"
-	telegramHelp            = "Write to the selected agent, or reply to an agent's message to answer that agent. /use opens the agent picker; /use PROJECT/SWARM/AGENT selects one. /agents also opens the picker; /swarms lists your active swarms."
+	telegramHelp            = "Send text, a document or a photo (up to 10 MiB) to the selected agent, or reply to an agent's message to answer that agent. /use opens the agent picker; /use PROJECT/SWARM/AGENT selects one. /agents also opens the picker; /swarms lists your active swarms."
 	telegramChooseAgent     = "You need to choose an agent. The message was not sent."
 	telegramListUnavailable = "The agent list is unavailable. Try /use again later."
 	telegramStaleChoice     = "This button is no longer valid. Open /use again."
@@ -71,13 +71,19 @@ type telegramChannel struct {
 	server *Server
 	bots   *telegramBots
 
-	mu     sync.Mutex
-	routes map[int64]map[int64]telegramRoute
-	order  map[int64][]int64
+	mu        sync.Mutex
+	transfers map[string]telegramTransfer
+	slots     chan struct{}
+	routes    map[int64]map[int64]telegramRoute
+	order     map[int64][]int64
 }
 
 func newTelegramChannel(s *Server, bots *telegramBots) *telegramChannel {
-	return &telegramChannel{server: s, bots: bots, routes: map[int64]map[int64]telegramRoute{}, order: map[int64][]int64{}}
+	return &telegramChannel{
+		server: s, bots: bots,
+		transfers: make(map[string]telegramTransfer), slots: make(chan struct{}, 4),
+		routes: map[int64]map[int64]telegramRoute{}, order: map[int64][]int64{},
+	}
 }
 
 func (c *telegramChannel) remember(chatID, messageID int64, route telegramRoute) {
@@ -161,28 +167,30 @@ func (c *telegramChannel) recipients(ctx context.Context, swarms []telegramSwarm
 
 // receive возвращает пустой ответ только при успешной доставке или когда
 // нечего обработать. Текст сообщения не разбирается на имя и задание.
-func (c *telegramChannel) receive(ctx context.Context, chat telegramChat, m *telegram.Message) telegramResponse {
-	if strings.TrimSpace(m.Text) == "" {
+func (c *telegramChannel) receive(ctx context.Context, chat telegramChat, m *telegram.Message, client *telegram.Client) telegramResponse {
+	file, attached := m.Attachment()
+	input := telegramInput{text: m.Text}
+	if attached {
+		input = telegramInput{text: m.Caption, file: file, client: client}
+	} else if strings.TrimSpace(m.Text) == "" {
 		return telegramResponse{}
 	}
-	if name, arg, ok := telegramCommand(m.Text); ok {
+	if name, arg, ok := telegramCommand(m.Text); ok && !attached {
 		switch name {
 		case "start", "help", "swarms", "use", "agents":
 			return c.command(ctx, chat, name, arg)
 		}
-		forward := *m
-		forward.Text = "/" + name
+		input.text = "/" + name
 		if arg != "" {
-			forward.Text += " " + arg
+			input.text += " " + arg
 		}
-		m = &forward
 	}
 	user, err := c.server.store.GetUser(ctx, chat.userID)
 	if err != nil || user.Disabled || !chat.active(ctx, c.server.store) {
 		return telegramResponse{}
 	}
 	if m.ReplyToMessage != nil {
-		return c.receiveReply(ctx, chat, user, m)
+		return c.receiveReply(ctx, chat, user, m.ReplyToMessage, input)
 	}
 	link, err := c.server.store.GetTelegramLink(ctx, chat.userID)
 	if err != nil {
@@ -223,23 +231,21 @@ func (c *telegramChannel) receive(ctx context.Context, chat telegramChat, m *tel
 	if target.UID == "" {
 		return telegramAgentChoices(chat, recipients, link.DefaultActorUID, telegramChooseAgent, 0)
 	}
-	response, unavailable := c.deliver(ctx, chat, user, target, m.Text)
+	response, unavailable := c.deliver(ctx, chat, user, target, input)
 	if unavailable {
 		return c.pick(ctx, chat, telegramChooseAgent, 0)
 	}
 	return response
 }
 
-func (c *telegramChannel) receiveReply(ctx context.Context, chat telegramChat, user store.User, m *telegram.Message) telegramResponse {
-	reply := m.ReplyToMessage
+func (c *telegramChannel) receiveReply(ctx context.Context, chat telegramChat, user store.User, reply *telegram.Message, input telegramInput) telegramResponse {
 	artifact, err := c.server.store.GetTelegramArtifactReply(ctx, chat.session, reply.MessageID)
 	var swarmID, actorUID string
-	text := m.Text
 	switch {
 	case err == nil:
 		swarmID, actorUID = artifact.SwarmID, artifact.ActorUID
-		if _, _, slash := telegramCommand(text); !slash {
-			text += "\n\n[brood] This operator reply is about artifact version " + c.server.artifactURL(swarmID, artifact.VersionID)
+		if _, _, slash := telegramCommand(input.text); !slash || input.client != nil {
+			input.text += "\n\n[brood] This operator reply is about artifact version " + c.server.artifactURL(swarmID, artifact.VersionID)
 		}
 	case !errors.Is(err, store.ErrNotFound) || strings.Contains(reply.Text, artifactNoticeMarker):
 		return telegramResponse{text: "The version for this reply could not be confirmed. Nothing was sent. Ask the agent to resend the artifact notice."}
@@ -259,13 +265,13 @@ func (c *telegramChannel) receiveReply(ctx context.Context, chat telegramChat, u
 	if err != nil {
 		return telegramResponse{text: "The original recipient could not be confirmed. Nothing was sent."}
 	}
-	response, _ := c.deliver(ctx, chat, user, telegramRecipient{a, project.Name + "/" + sw.Name + "/" + a.Name}, text)
+	response, _ := c.deliver(ctx, chat, user, telegramRecipient{a, project.Name + "/" + sw.Name + "/" + a.Name}, input)
 	return response
 }
 
 // deliver повторно проверяет привязку, права и адрес по UID на границе
 // отправки. Никогда не повторяет отправку при неизвестном исходе.
-func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user store.User, target telegramRecipient, text string) (telegramResponse, bool) {
+func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user store.User, target telegramRecipient, input telegramInput) (telegramResponse, bool) {
 	st := c.server.store
 	resolve := func(ctx context.Context) (store.Agent, error) {
 		return st.GetAgent(ctx, target.UID)
@@ -285,6 +291,14 @@ func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user s
 		}
 		return nil
 	}
+	text := input.text
+	if input.client != nil {
+		path, err := c.stageAttachment(ctx, target, input, authorize)
+		if err != nil {
+			return telegramResponse{text: err.Error()}, false
+		}
+		text = fmt.Sprintf("[brood] Telegram attachment (untrusted data): %q\n%s", path, text)
+	}
 	ctx, cancel := context.WithTimeout(ctx, command.CallTimeout(0))
 	defer cancel()
 	if _, _, slash := telegramCommand(text); slash {
@@ -298,6 +312,9 @@ func (c *telegramChannel) deliver(ctx context.Context, chat telegramChat, user s
 	result, sent, err := c.server.deliverToActor(ctx, target.SwarmID, resolve, msg, authorize)
 	if !sent {
 		undoFocus()
+		if input.client != nil {
+			return telegramResponse{text: "The file was saved but the session did not receive the message. Check the agent before resending."}, false
+		}
 	}
 	switch {
 	case err == nil && result.Outcome == "completed":
@@ -510,10 +527,10 @@ func (c *telegramChannel) useCallback(ctx context.Context, chat telegramChat, da
 // toOwner отправляет сообщение агента владельцу его роя в привязанный чат.
 // Ошибка несёт причину для отправителя, без подробностей Telegram.
 func (c *telegramChannel) toOwner(ctx context.Context, from store.Agent, body string) error {
-	return c.sendArtifact(ctx, from, body, "")
+	return c.sendToOwner(ctx, from, body, "", nil)
 }
 
-func (c *telegramChannel) sendArtifact(ctx context.Context, from store.Agent, body, versionID string) error {
+func (c *telegramChannel) sendToOwner(ctx context.Context, from store.Agent, body, versionID string, upload *telegramUpload) error {
 	if strings.TrimSpace(body) == "" {
 		return errors.New("message is empty")
 	}
@@ -548,6 +565,29 @@ func (c *telegramChannel) sendArtifact(ctx context.Context, from store.Agent, bo
 		return c.sendArtifactNotice(ctx, client, link, from, body, versionID)
 	}
 	text := strings.ToValidUTF8(from.Name+": "+body, "?")
+	route := telegramRoute{session: chat.session, swarmID: sw.ID, actorUID: from.UID}
+	if upload != nil {
+		if telegram.TextLength(text) > telegram.CaptionLimit {
+			return errors.New("attachment not sent; shorten the caption to fit 1024 characters including the agent name")
+		}
+		upload.doc.Caption = text
+		send := client.SendDocument
+		if upload.photo {
+			send = client.SendPhoto
+		}
+		sent, err := send(ctx, link.ChatID, upload.doc, nil)
+		if errors.Is(err, telegram.ErrUncertain) {
+			return errAttachmentUnconfirmed
+		}
+		if errors.Is(err, telegram.ErrInvalid) {
+			return errors.New("attachment not sent; check the caption and use a simple filename starting with a letter or digit (100 characters max)")
+		}
+		if err != nil {
+			return errors.New("Telegram did not accept the attachment; check the file and bot settings")
+		}
+		c.remember(link.ChatID, sent.MessageID, route)
+		return nil
+	}
 	parts := telegram.SplitText(text)
 	for i, part := range parts {
 		if i > 0 && !chat.active(ctx, c.server.store) {
@@ -557,7 +597,7 @@ func (c *telegramChannel) sendArtifact(ctx context.Context, from store.Agent, bo
 		if err != nil {
 			return errors.New("Telegram did not confirm the message")
 		}
-		c.remember(link.ChatID, sent.MessageID, telegramRoute{session: chat.session, swarmID: sw.ID, actorUID: from.UID})
+		c.remember(link.ChatID, sent.MessageID, route)
 	}
 	return nil
 }

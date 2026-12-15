@@ -1,5 +1,5 @@
 // Package telegram is a client of the Telegram Bot API on net/http and
-// encoding/json: getMe, long polling getUpdates, sendMessage, sendDocument,
+// encoding/json: getMe, long polling getUpdates, sendMessage, sendDocument, sendPhoto, getFile,
 // editMessageReplyMarkup and answerCallbackQuery. It knows nothing of the
 // store or the server, keeps no state between calls, never retries and
 // writes no logs.
@@ -311,20 +311,16 @@ func (c *Client) call(ctx context.Context, method, contentType string, body []by
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout+wait)
 	defer cancel()
-	// До соединения (DNS, dial, TLS handshake) запрос не ушёл: GotConn
-	// net/http зовёт, когда соединение готово принять запрос.
-	var connected atomic.Bool
-	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
-	req, err := http.NewRequestWithContext(traced, http.MethodPost, c.base+"/bot"+string(*c.token)+"/"+method, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/bot"+string(*c.token)+"/"+method, bytes.NewReader(body))
 	if err != nil {
 		// Текст ошибки разбора несёт URL, а в нём токен.
 		return fmt.Errorf("%w: cannot build the %s request", ErrInvalid, method)
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req, method)
 	if err != nil {
-		return c.lost(ctx, method, err, connected.Load())
+		return err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
@@ -333,6 +329,19 @@ func (c *Client) call(ctx context.Context, method, contentType string, body []by
 		err = ctx.Err()
 	}
 	return c.outcome(method, resp.StatusCode, raw, err, out)
+}
+
+func (c *Client) do(req *http.Request, method string) (*http.Response, error) {
+	ctx := req.Context()
+	// До соединения (DNS, dial, TLS handshake) запрос не ушёл: GotConn
+	// net/http зовёт, когда соединение готово принять запрос.
+	var connected atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
+	resp, err := c.http.Do(req.WithContext(traced))
+	if err != nil {
+		return nil, c.lost(ctx, method, err, connected.Load())
+	}
+	return resp, nil
 }
 
 // lost classifies a request that got no answer. Without a connection nothing

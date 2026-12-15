@@ -19,10 +19,8 @@ const (
 	MaxPollWait = 50 * time.Second
 	// MaxUpdates is the Bot API cap on updates per getUpdates.
 	MaxUpdates = 100
-	// MaxDocumentBytes bounds a document: 64 times the largest request text
-	// the store keeps (16 KiB, store.MaxSwarmRequestTextBytes), small enough
-	// to upload within DefaultTimeout.
-	MaxDocumentBytes = 1 << 20
+	// MaxDocumentBytes bounds uploads and downloads of documents and photos.
+	MaxDocumentBytes = 10 << 20
 )
 
 // Bot API limits checked before sending.
@@ -38,7 +36,7 @@ const (
 // between calls; GetUpdates sends it every time.
 var pollKinds = []string{"message", "callback_query"}
 
-var fileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+var fileName = regexp.MustCompile(`^[\pL\pN][\pL\pN ._-]{0,99}$`)
 
 func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
@@ -189,11 +187,20 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, mar
 // CaptionLimit characters and an inline keyboard or force reply. An uncertain
 // failure may have delivered the document.
 func (c *Client) SendDocument(ctx context.Context, chatID int64, doc Document, markup ReplyMarkup) (Message, error) {
+	return c.upload(ctx, "sendDocument", "document", chatID, doc, markup)
+}
+
+// SendPhoto uploads a photo with an optional caption and reply markup.
+func (c *Client) SendPhoto(ctx context.Context, chatID int64, doc Document, markup ReplyMarkup) (Message, error) {
+	return c.upload(ctx, "sendPhoto", "photo", chatID, doc, markup)
+}
+
+func (c *Client) upload(ctx context.Context, method, field string, chatID int64, doc Document, markup ReplyMarkup) (Message, error) {
 	if chatID == 0 {
 		return Message{}, invalid("no chat")
 	}
-	if !fileName.MatchString(doc.Name) {
-		return Message{}, invalid("document name must be 1 to 100 letters, digits, dots, dashes or underscores, starting with a letter or digit")
+	if !fileName.MatchString(doc.Name) || strings.HasSuffix(doc.Name, " ") || len(doc.Name) > 255 {
+		return Message{}, invalid("document name must be 1 to 100 letters, digits, dots, dashes, underscores or internal spaces, starting with a letter or digit (255 bytes max)")
 	}
 	if len(doc.Content) == 0 || len(doc.Content) > MaxDocumentBytes {
 		return Message{}, invalid("document must be 1 to %d bytes", MaxDocumentBytes)
@@ -207,12 +214,12 @@ func (c *Client) SendDocument(ctx context.Context, chatID int64, doc Document, m
 	if err != nil {
 		return Message{}, err
 	}
-	body, contentType, err := documentForm(chatID, doc, reply)
+	body, contentType, err := documentForm(field, chatID, doc, reply)
 	if err != nil {
 		return Message{}, invalid("cannot encode the document")
 	}
-	return sent("sendDocument", func(out *Message) error {
-		return c.call(ctx, "sendDocument", contentType, body, 0, out)
+	return sent(method, func(out *Message) error {
+		return c.call(ctx, method, contentType, body, 0, out)
 	})
 }
 
@@ -228,9 +235,9 @@ func sent(method string, send func(*Message) error) (Message, error) {
 	return m, nil
 }
 
-// documentForm encodes sendDocument parameters as multipart/form-data; reply
+// documentForm encodes upload parameters as multipart/form-data; reply
 // is the encoded reply_markup, nil for none.
-func documentForm(chatID int64, doc Document, reply any) ([]byte, string, error) {
+func documentForm(field string, chatID int64, doc Document, reply any) ([]byte, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	fields := [][2]string{{"chat_id", strconv.FormatInt(chatID, 10)}}
@@ -249,7 +256,7 @@ func documentForm(chatID int64, doc Document, reply any) ([]byte, string, error)
 			return nil, "", err
 		}
 	}
-	part, err := w.CreateFormFile("document", doc.Name)
+	part, err := w.CreateFormFile(field, doc.Name)
 	if err != nil {
 		return nil, "", err
 	}

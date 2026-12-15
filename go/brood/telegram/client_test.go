@@ -463,7 +463,9 @@ func TestSendDocumentRefusesLocally(t *testing.T) {
 	cases := map[string]Document{
 		"no name":          with(func(d *Document) { d.Name = "" }),
 		"path in the name": with(func(d *Document) { d.Name = "../request.txt" }),
-		"space in name":    with(func(d *Document) { d.Name = "a b.txt" }),
+		"leading space":    with(func(d *Document) { d.Name = " a.txt" }),
+		"trailing space":   with(func(d *Document) { d.Name = "a.txt " }),
+		"line break":       with(func(d *Document) { d.Name = "a\r\nb.txt" }),
 		"quote in name":    with(func(d *Document) { d.Name = `a".txt` }),
 		"empty content":    with(func(d *Document) { d.Content = nil }),
 		"content too big":  with(func(d *Document) { d.Content = make([]byte, MaxDocumentBytes+1) }),

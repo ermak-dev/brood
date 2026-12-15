@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"brood.dev/go/brood/command"
 	"brood.dev/go/brood/proxmox/relay"
 )
 
@@ -116,11 +117,16 @@ func NewModelGateway(cfg relay.ClientConfig) (http.Handler, error) {
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { http.Error(w, "model gateway unavailable", 502) },
 	}
+	attachments := attachmentHandler(route)
 	sessionEvents := sessionEventHandler(route)
 	slots := make(chan struct{}, 8)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != modelAddress || r.Header.Get("Origin") != "" || r.URL.RawPath != "" || !modelQuery(r.URL.Path, r.URL.RawQuery) || r.URL.ForceQuery || r.URL.User != nil {
 			http.Error(w, "model request denied", 403)
+			return
+		}
+		if r.URL.Path == command.AttachmentPath {
+			attachments.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == localSessionEventPath {
