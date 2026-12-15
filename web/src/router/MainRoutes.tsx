@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Navigate, useRoutes, type Location } from 'react-router-dom';
 import { useAdministrator } from '@/features/brood/hooks';
 import { AgentsPage } from '@/features/brood/AgentsPage';
+import { InboxPage } from '@/features/brood/InboxPage';
+import { AssignmentsPage } from '@/features/brood/AssignmentsPage';
 import { MemoryPage } from '@/features/brood/MemoryPage';
 import { PoolsPage } from '@/features/brood/PoolsPage';
 import { ProjectsPage } from '@/features/brood/ProjectsPage';
@@ -35,6 +37,8 @@ const createMainRoutes = (supportsPlugin: boolean) => [
   { path: '/roles', element: <RolesPage /> },
   { path: '/swarms', element: <SwarmsPage /> },
   { path: '/agents', element: <AgentsPage /> },
+  { path: '/inbox', element: <InboxPage /> },
+  { path: '/assignments', element: <AssignmentsPage /> },
   { path: '/memory', element: <MemoryPage /> },
   { path: '/pools', element: <PoolsPage /> },
   { path: '/users', element: <UsersPage /> },

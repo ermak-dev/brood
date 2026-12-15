@@ -93,7 +93,7 @@ export function Field({
  * the server stays inside with everything typed kept; closing with unsaved
  * input asks first. Success closes the sheet, confirms with a notification
  * and runs `after` (the table refresh). */
-export function FormSheet({
+export function FormSheet<T>({
   open,
   close,
   title,
@@ -118,9 +118,9 @@ export function FormSheet({
   check: () => boolean;
   dirty: boolean;
   /** Rejects with the server's reason. */
-  submit: () => Promise<unknown>;
-  success: string;
-  after: () => unknown;
+  submit: () => Promise<T>;
+  success: string | ((result: T) => string);
+  after?: () => unknown;
   size?: SheetSize;
   children: ReactNode;
 }) {
@@ -174,18 +174,19 @@ export function FormSheet({
     }
     setSaving(true);
     setFailure('');
+    let result: T;
     try {
-      await submit();
+      result = await submit();
     } catch (error) {
       setFailure(errorMessage(error));
-      void after();
+      void after?.();
       return;
     } finally {
       setSaving(false);
     }
-    notify(success, 'success');
+    notify(typeof success === 'string' ? success : success(result), 'success');
     close();
-    void after();
+    void after?.();
   };
 
   return (
