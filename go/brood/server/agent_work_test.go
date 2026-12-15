@@ -122,3 +122,50 @@ func TestAgentWorkUsesEachSwarmRoleModel(t *testing.T) {
 		t.Fatalf("role models: %+v", works)
 	}
 }
+
+type rosterStatusHub struct {
+	workTestHub
+	text string
+}
+
+func (h rosterStatusHub) CallSession(context.Context, string, int64, relay.SessionRequest) (relay.SessionResponse, error) {
+	return relay.SessionResponse{OK: true, Text: h.text}, nil
+}
+
+// BUG: Пустой или непроверенный каталог считался свободным вместо ожидаемого клона.
+// HYPOTHESIS: Сервер не учитывает origin и доверяет отсутствию счётчиков.
+// SOLUTION: Учитывать origin и отдельный обмер каталога гостем.
+// RESULT: FIXED — без ожидаемого клона или полного ответа нет free.
+// STATUS: FIXED
+func TestRosterWorkspace(t *testing.T) {
+	const origin = "https://example.invalid/repo.git"
+	for _, tc := range []struct{ origin, facts, want string }{
+		{origin, `"clone":"none","workspace":"empty"`, workUnknown},
+		{"", `"clone":"none","workspace":"empty"`, workFree},
+		{"", `"clone":"unknown","workspace":"nonempty"`, workIdle},
+		{origin, `"clone":"unknown","workspace":"nonempty"`, workUnknown},
+		{origin, `"clone":"git","workspace":"local","uncommitted":0,"unpushed":0`, workUnknown},
+		{"", `"clone":"git","workspace":"local","uncommitted":0,"unpushed":0`, workFree},
+		{"", `"clone":"git","workspace":"local","uncommitted":1,"unpushed":0`, workIdle},
+		{origin, `"clone":"git","workspace":"git","uncommitted":0,"unpushed":1`, workIdle},
+		{origin, `"clone":"git","workspace":"git","uncommitted":0,"unpushed":0`, workFree},
+		{origin, `"clone":"git","workspace":"git","uncommitted":0`, workUnknown},
+		{origin, `"clone":"git","uncommitted":0,"unpushed":0`, workUnknown},
+		{"", `"clone":"none"`, workUnknown},
+		{"", `"clone":"other"`, workUnknown},
+	} {
+		m := provider{hub: rosterStatusHub{text: `{"session":"idle",` + tc.facts + `}`}}
+		got := m.askAgentWork(t.Context(), store.Agent{Origin: tc.origin})
+		if got.Activity != tc.want || (got.Activity != workFree && got.Detail == "") {
+			t.Errorf("origin=%q %s: got %+v, want %s", tc.origin, tc.facts, got, tc.want)
+		}
+	}
+}
+
+func TestRosterBusyKeepsWorkspace(t *testing.T) {
+	m := provider{hub: rosterStatusHub{text: `{"session":"busy","clone":"git","workspace":"git","branch":"main","uncommitted":2,"unpushed":1}`}}
+	got := m.askAgentWork(t.Context(), store.Agent{})
+	if got.Session != "busy" || got.Activity != workBusy || got.Detail != "" || got.Workspace != "git" || got.Branch != "main" || got.Uncommitted == nil || *got.Uncommitted != 2 || got.Unpushed == nil || *got.Unpushed != 1 {
+		t.Fatal(got)
+	}
+}

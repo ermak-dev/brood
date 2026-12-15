@@ -55,7 +55,7 @@ func (e *engine) status(ctx context.Context, raw []byte) relay.SessionResponse {
 		status.Session, status.Error = e.sessionState(ctx)
 		return success(status)
 	}
-	status.Clone, status.Branch, status.Uncommitted, status.Unpushed = cloneFacts(cloneCtx, helperGit{home: actorHome, root: fixedWorkspace})
+	status.WorkspaceFacts = cloneFacts(cloneCtx, helperGit{home: actorHome, root: fixedWorkspace})
 	return success(status)
 }
 
@@ -116,39 +116,45 @@ func statusText(value string) string {
 	return value
 }
 
-// cloneFacts measures the clone with helper Git: the branch, the changed and
-// untracked paths, and the commits no remote branch has. A workspace without
-// .git is CloneNone; any Git that did not answer is CloneUnknown, never zero.
-func cloneFacts(ctx context.Context, git helperGit) (clone, branch string, uncommitted, unpushed int) {
-	if fixedDirectory(git.root) != nil {
-		return relay.CloneUnknown, "", 0, 0
+// cloneFacts measures the workspace without consulting the session or the network.
+func cloneFacts(ctx context.Context, git helperGit) relay.WorkspaceFacts {
+	unknown := relay.WorkspaceFacts{Clone: relay.CloneUnknown, Workspace: relay.WorkspaceUnknown}
+	dir, err := openSafe(git.root, true)
+	if err != nil {
+		return unknown
 	}
-	if _, err := os.Lstat(filepath.Join(git.root, ".git")); os.IsNotExist(err) {
-		return relay.CloneNone, "", 0, 0
-	}
-	unknown := func() (string, string, int, int) { return relay.CloneUnknown, "", 0, 0 }
-	born := true
-	if _, err := git.run(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil {
-		if ctx.Err() != nil {
-			return unknown()
+	defer dir.Close()
+	if info, err := os.Lstat(filepath.Join(git.root, ".git")); os.IsNotExist(err) {
+		_, err = dir.Readdirnames(1)
+		if err == io.EOF {
+			return relay.WorkspaceFacts{Clone: relay.CloneNone, Workspace: relay.WorkspaceEmpty}
 		}
-		born = false
+		if err == nil {
+			return relay.WorkspaceFacts{Clone: relay.CloneUnknown, Workspace: relay.WorkspaceNonempty}
+		}
+		return unknown
+	} else if err != nil || !info.IsDir() {
+		return unknown
 	}
+	facts := relay.WorkspaceFacts{Clone: relay.CloneGit, Workspace: relay.WorkspaceGit}
+	// Ветка уже входит в --branches, у новой ветки HEAD ещё нет.
+	args := []string{"rev-list", "--count", "--branches"}
 	name, err := git.run(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
-	branch = statusText(name)
-	if err != nil || branch == "" {
+	facts.Branch = statusText(name)
+	if err != nil || facts.Branch == "" {
 		// Отсоединённый HEAD: веткой называется сам коммит.
 		commit, err := git.run(ctx, "rev-parse", "--short", "HEAD")
 		if err != nil || statusText(commit) == "" {
-			return unknown()
+			return unknown
 		}
-		branch = "detached at " + statusText(commit)
+		facts.Branch = "detached at " + statusText(commit)
+		args = append(args, "HEAD")
 	}
 	err = git.stream(ctx, []string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"}, func(r *bufio.Reader) error {
 		buffer := make([]byte, 32<<10)
 		for {
 			n, err := r.Read(buffer)
-			uncommitted += bytes.Count(buffer[:n], []byte{0})
+			facts.Uncommitted += bytes.Count(buffer[:n], []byte{0})
 			if err == io.EOF {
 				return nil
 			}
@@ -158,33 +164,31 @@ func cloneFacts(ctx context.Context, git helperGit) (clone, branch string, uncom
 		}
 	})
 	if err != nil {
-		return unknown()
-	}
-	if !born {
-		return relay.CloneGit, branch, uncommitted, 0
+		return unknown
 	}
 	// Без единой удалённой ветки отправлять некуда: каждый коммит числился
 	// бы неотправленным, и агент без origin не был бы свободен никогда.
 	remotes, err := git.run(ctx, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes")
 	if err != nil {
-		return unknown()
+		return unknown
 	}
 	if strings.TrimSpace(remotes) == "" {
-		return relay.CloneGit, branch, uncommitted, 0
+		facts.Workspace = relay.WorkspaceLocal
+		return facts
 	}
 	// `--not --remotes`, а не `@{u}..`: upstream рабочей ветки бывает прибит
 	// к основной, и тогда всё невлитое считалось бы неотправленным.
-	count, err := git.run(ctx, "rev-list", "--count", "HEAD", "--not", "--remotes")
+	count, err := git.run(ctx, append(args, "--not", "--remotes")...)
 	if err != nil {
-		return unknown()
+		return unknown
 	}
-	if unpushed, err = strconv.Atoi(strings.TrimSpace(count)); err != nil || unpushed < 0 {
-		return unknown()
+	if facts.Unpushed, err = strconv.Atoi(strings.TrimSpace(count)); err != nil || facts.Unpushed < 0 {
+		return unknown
 	}
-	return relay.CloneGit, branch, uncommitted, unpushed
+	return facts
 }
 
-// Перед удалением CT проверяем весь клон, а не только текущую ветку ростера.
+// Перед удалением CT проверяем весь клон, включая игнорируемые файлы и ссылки вне веток.
 func (e *workspaceEngine) rolloutWorkspace(ctx context.Context) string {
 	dir, err := openSafe(e.root, true)
 	if err != nil {
