@@ -102,6 +102,10 @@ func (s *Server) agentLLMHandler(cfg Config) http.Handler {
 			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 				return errors.New("model backend redirect denied")
 			}
+			if uid, ok := resp.Request.Context().Value(gatewayAgentKey{}).(string); ok && resp.StatusCode == http.StatusOK {
+				resp.Body = &meteredBody{ReadCloser: resp.Body, store: s.store, uid: uid,
+					meter: gatewayMeter{stream: strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")}}
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -187,6 +191,13 @@ func (s *Server) agentLLMHandler(cfg Config) http.Handler {
 		r.ContentLength = int64(len(body))
 		r.TransferEncoding = nil
 		r.Trailer = nil
+		if upstream == "/v1/messages" {
+			if err := s.store.BeginGatewayRequest(ctx, uid, generation); err != nil {
+				writeDetail(w, http.StatusServiceUnavailable, "model usage could not be recorded; request not sent. Retry later")
+				return
+			}
+			r = r.WithContext(context.WithValue(ctx, gatewayAgentKey{}, uid))
+		}
 		proxy.ServeHTTP(w, r)
 	})
 }

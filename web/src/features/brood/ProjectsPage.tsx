@@ -9,6 +9,8 @@ import {
   IconSidebarProjects,
   IconTrash2,
 } from '@/components/ui/icons';
+import { errorMessage } from '@/services/brood/http';
+import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import {
   accessApi,
@@ -492,6 +494,7 @@ export function ProjectsPage() {
               ))}
             </dl>
           </PanelSection>
+          {administrator && <BudgetSection key={row.id} project={row} />}
           <PanelSection title={t('brood.projects.images')}>
             <p className={styles.fieldHint}>{t('brood.projects.images_hint')}</p>
             {imageList(row)}
@@ -553,5 +556,84 @@ function FragmentRow({ label, value }: { label: string; value: string }) {
       <dt>{label}</dt>
       <dd>{value}</dd>
     </>
+  );
+}
+
+function BudgetSection({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const load = useCallback(
+    (signal?: AbortSignal) => accessApi.budget(project.id, signal),
+    [project.id]
+  );
+  const { data, error, loading, refresh } = useResource(load, 30000);
+  const [draft, setDraft] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState('');
+  const limit = draft ?? data?.limit ?? '';
+  const save = async () => {
+    setSaving(true);
+    setFailure('');
+    try {
+      await accessApi.setBudget(project.id, limit || null);
+      await refresh();
+      setDraft(undefined);
+    } catch (e) {
+      setFailure(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <PanelSection title={t('brood.projects.budget')}>
+      {loading && t('common.loading')}
+      {(error || failure) && <p role="alert">{failure || error}</p>}
+      {data && (
+        <>
+          <p>
+            {t('brood.projects.reported', {
+              tokens:
+                data.requests > 0 && data.unavailable === data.requests
+                  ? DASH
+                  : data.tokens.toLocaleString(),
+              requests: data.requests,
+              missing: data.unavailable,
+            })}
+          </p>
+          {(data.status === 'warning' || data.status === 'exhausted') && (
+            <p role="alert">
+              <strong>{t(`brood.projects.budget_${data.status}`)}</strong>
+            </p>
+          )}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <Input
+              label={t('brood.projects.token_limit')}
+              hint={t('brood.projects.token_hint')}
+              value={limit}
+              placeholder={t('brood.projects.unlimited')}
+              inputMode="numeric"
+              pattern="0|[1-9][0-9]{0,18}"
+              disabled={saving}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              loading={saving}
+              disabled={!!error || limit === (data.limit ?? '')}
+            >
+              {t('common.save')}
+            </Button>
+          </form>
+          <Commands
+            items={[{ label: t('brood.projects.budget'), command: `bro budget ${project.name}` }]}
+          />
+        </>
+      )}
+    </PanelSection>
   );
 }

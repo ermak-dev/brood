@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,10 +40,41 @@ func TestProjectReadAccess(t *testing.T) {
 	sessions := auth.NewSessions(s.store, time.Hour)
 	handler := s.Handler()
 	for name, want := range map[string]int{"": 401, "outsider": 404, "member": 200, "owner": 200, "admin": 200} {
-		var token string
+		var token, csrf string
 		if name != "" {
-			token, _, err = sessions.Start(ctx, name, time.Now())
+			token, csrf, err = sessions.Start(ctx, name, time.Now())
 			must(err)
+		}
+		// Бюджет раскрывает расход чужих роёв даже участнику проекта.
+		req := httptest.NewRequest(http.MethodGet, "/api/projects/p/budget", nil)
+		req.AddCookie(&http.Cookie{Name: auth.CookieSession, Value: token})
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		budgetStatus := 403
+		if name == "admin" || name == "" {
+			budgetStatus = want
+		}
+		if res.Code != budgetStatus {
+			t.Errorf("%q reading budget: %d", name, res.Code)
+		}
+		if name != "" {
+			for _, body := range []string{`{"limit":"0"}`, `{"limit":null}`, `{"limit":"-1"}`, `{}`} {
+				req := httptest.NewRequest(http.MethodPut, "/api/projects/p/budget", strings.NewReader(body))
+				req.AddCookie(&http.Cookie{Name: auth.CookieSession, Value: token})
+				req.Header.Set(auth.HeaderCSRF, csrf)
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, req)
+				code := 403
+				if name == "admin" {
+					code = 200
+					if body == `{}` || strings.Contains(body, "-1") {
+						code = 400
+					}
+				}
+				if res.Code != code || code == 200 && !strings.Contains(res.Body.String(), strings.TrimSuffix(body, "}")[1:]) {
+					t.Errorf("%q updating budget: %d %s", name, res.Code, res.Body.String())
+				}
+			}
 		}
 		for _, path := range []string{"members", "owner", "repository", "images"} {
 			r := httptest.NewRequest(http.MethodGet, "/api/projects/p/"+path, nil)

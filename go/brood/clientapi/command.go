@@ -79,7 +79,7 @@ func showsDetail(path string) bool {
 		}
 	}
 	rest, found := strings.CutPrefix(path, "/api/projects/")
-	return found && strings.HasSuffix(rest, "/swarms")
+	return found && (strings.HasSuffix(rest, "/swarms") || strings.HasSuffix(rest, "/budget"))
 }
 
 // CommandExecutor binds catalog commands to an authenticated operator's scope.

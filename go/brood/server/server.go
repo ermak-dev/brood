@@ -274,6 +274,8 @@ func (s *Server) mount() {
 	s.mux.HandleFunc("GET /api/projects", s.handleProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleProjects)
 	s.mux.HandleFunc("GET /api/projects/{id}", s.handleProjectDetail)
+	s.mux.HandleFunc("GET /api/projects/{id}/budget", s.handleProjectBudget)
+	s.mux.HandleFunc("PUT /api/projects/{id}/budget", s.handleProjectBudget)
 	s.mux.HandleFunc("PUT /api/projects/{id}/capacity", s.handleProjectLimits)
 	s.mux.HandleFunc("DELETE /api/projects/{id}", s.handleProjectDelete)
 	s.mux.HandleFunc("GET /api/projects/{id}/members", s.handleMemberList)

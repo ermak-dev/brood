@@ -185,6 +185,11 @@ func topics() []topic {
 			about:   "The tools act in the current swarm, chosen anew for every call.",
 			example: "claude mcp add brood -- bro mcp"},
 
+		{group: groupProject, name: "budget", synopsis: "budget PROJECT", summary: "show or set the project token budget (administrator)",
+			usage:   "bro budget PROJECT [--limit TOKENS|unlimited] [--json]",
+			about:   "Lifetime reported tokens, including cache reads and writes. At 80% a warning appears; at the limit new agents and assignments are blocked. Existing work continues.",
+			args:    [][2]string{{"PROJECT", "project name"}, {"--limit TOKENS|unlimited", "0 blocks new work; unlimited removes the limit"}, argJSON},
+			example: "bro budget sample --limit 1000000"},
 		{group: groupProject, name: "projects", synopsis: "projects", summary: "list the projects you can use",
 			usage:   "bro projects [--json]",
 			args:    [][2]string{argJSON},
