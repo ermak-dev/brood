@@ -193,7 +193,13 @@ func (m *provider) enterLifecycle(ctx context.Context, poolUID, allocationCluste
 	if allocationCluster != "" {
 		keys = append(keys, "vmid:"+allocationCluster)
 	}
-	release, err := m.lifecycle.acquire(ctx, keys...)
+	report := func(key string, wait time.Duration, canceled bool) {
+		if wait >= 100*time.Millisecond {
+			scope, _, _ := strings.Cut(key, ":")
+			requestLogger(ctx).Info("lifecycle lock wait", "scope", scope, "wait", wait, "canceled", canceled)
+		}
+	}
+	release, err := m.lifecycle.acquireMeasured(ctx, report, keys...)
 	if err != nil {
 		return nil, err
 	}
@@ -598,7 +604,8 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 	}
 	// Согласованный терминальный отказ требует нового явного намерения.
 	// Диагностика сохраняется даже при недоступной конфигурации провайдера.
-	if a.Stage == "done" && a.Phase == "error" && (a.ErrorCode == store.CodeTaskFailed || a.ErrorCode == store.CodeCloneRefused) {
+	step := nextLifecycle(a, false, "")
+	if step == stepNothing {
 		return a, nil
 	}
 	p, err := m.server.store.GetPool(ctx, a.PoolUID)
@@ -614,41 +621,8 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 	if _, clone := store.ProjectImageFromURI(a.Template.URI); !clone && a.Template != p.Template {
 		return a, proxmox.ErrOwnership
 	}
-	pending := unsubmittedStage(a)
-	switch pending {
-	case submitStart:
-		return m.resumeStart(ctx, client, a)
-	case submitDelete:
-		observed, err := observedState(ctx, client, a)
-		if err != nil {
-			return a, err
-		}
-		switch observed {
-		case "absent":
-			return m.finishConfirmedCleanup(ctx, client, a)
-		case "running":
-			// CT запустили мимо brood: Delete работающей CT не уходит, а
-			// исход не неизвестен — Delete не запрашивался. Стадия
-			// возвращается к незапрошенной остановке той же операции, и
-			// владение уже проверено наблюдением.
-			a, err = m.server.store.ReopenAgentStop(ctx, a.UID, a.Revision, a.OperationID)
-			if err != nil {
-				return a, err
-			}
-			return m.launchStop(ctx, client, a)
-		}
-		return m.launchDelete(ctx, client, a)
-	}
-	// Незапрошенный Stop тоже: наблюдение ниже решает, нужен ли он.
-	waitingStop := pending == submitStop
-	// A missing task response is not proof that no task is still running. Never
-	// replay a submitted stage, even if the CT is currently stopped or absent.
-	if a.Stage != "done" && a.UPID == "" && !waitingStop {
-		return a, proxmox.ErrUncertain
-	}
-	// Done фиксирует согласование task, включая отказ. Сохранённый UPID —
-	// доказательство, а не повод читать заново уже истёкшие логи PVE.
-	if a.Stage != "done" && a.UPID != "" {
+	taskSucceeded := false
+	if step == stepWaitTask {
 		if err := client.WaitTask(ctx, a.UPID); err != nil {
 			if errors.Is(err, proxmox.ErrTaskFailed) {
 				return m.resolveTaskFailure(ctx, client, a)
@@ -660,26 +634,56 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 			}
 			return a, err
 		}
+		taskSucceeded = true
+		step = nextLifecycle(a, taskSucceeded, "")
 	}
-	if a.Stage == "delete" {
+	if step == stepConfirmAbsence {
 		return m.finishCleanup(ctx, client, a)
 	}
-	observed, err := observedState(ctx, client, a)
+	if step != stepInspect {
+		return a, proxmox.ErrUncertain
+	}
+	config, observed, err := observation(ctx, client, a)
 	if err != nil {
 		return a, err
 	}
-	stage := a.Stage
-	if stage == "done" {
-		stage = a.Operation
-		if a.Operation == "reset" {
-			stage = "create"
+	step = nextLifecycle(a, taskSucceeded, observed)
+	switch step {
+	case stepNothing:
+		return a, nil
+	case stepMissing:
+		return a, proxmox.ErrNotFound
+	case stepSaveStopped:
+		return m.saveObservation(ctx, a, "stopped", store.AgentDiagnostic{})
+	case stepStop:
+		return m.launchStop(ctx, client, a)
+	case stepReopenStop:
+		// Контейнер запустили мимо brood до отправки Delete.
+		a, err = m.server.store.ReopenAgentStop(ctx, a.UID, a.Revision, a.OperationID)
+		if err != nil {
+			return a, err
 		}
-	}
-	switch stage {
-	case "create":
-		if observed != "stopped" {
-			return a, proxmox.ErrUncertain
+		return m.launchStop(ctx, client, a)
+	case stepConfirm, stepConfirmStopAndDelete:
+		a, err = m.server.store.ConfirmAgentStage(ctx, a.UID, a.Revision, a.OperationID, a.Stage, observed)
+		if err != nil || step == stepConfirm {
+			return a, err
 		}
+		return m.launchDelete(ctx, client, a)
+	case stepCleanupAbsent:
+		return m.cleanupAbsent(ctx, client, a)
+	case stepDelete:
+		return m.launchDelete(ctx, client, a)
+	case stepRelease:
+		return m.finishConfirmedCleanup(ctx, client, a)
+	case stepStart:
+		return m.launchStart(ctx, client, a, config.Digest)
+	case stepConfirmRunning:
+		// Внешний запуск закрывает стадию, готовность проверит следующий проход.
+		return m.confirmStartRunning(ctx, a)
+	case stepUncertain:
+		return a, proxmox.ErrUncertain
+	case stepPrepareStart:
 		if a.Stage != "done" {
 			a, err = m.server.store.ConfirmAgentStage(ctx, a.UID, a.Revision, a.OperationID, a.Stage, observed)
 		} else if a.Phase != "stopped" || a.Error != "" {
@@ -700,39 +704,7 @@ func (m *provider) reconcileActor(ctx context.Context, a store.Agent) (result st
 			return a, err
 		}
 		return m.launch(ctx, client, a)
-	case "stop", "delete":
-		if observed == "running" {
-			if waitingStop {
-				return m.launchStop(ctx, client, a)
-			}
-			return a, proxmox.ErrUncertain
-		}
-		if a.Stage == "done" {
-			if a.Phase == observed && a.Error == "" {
-				return a, nil
-			}
-			if observed == "absent" {
-				return a, proxmox.ErrNotFound
-			}
-			return m.saveObservation(ctx, a, observed, store.AgentDiagnostic{})
-		}
-		if observed == "absent" && (a.Operation == "delete" || a.Operation == "reset") {
-			return m.cleanupAbsent(ctx, client, a)
-		}
-		a, err = m.server.store.ConfirmAgentStage(ctx, a.UID, a.Revision, a.OperationID, a.Stage, observed)
-		if err != nil || a.Stage == "done" {
-			return a, err
-		}
-		// Незапрошенный start идёт следующим проходом со своим сроком: этот
-		// срок мог уйти на ожидание stop-задачи.
-		if unsubmittedStage(a) == submitStart {
-			return a, nil
-		}
-		return m.launch(ctx, client, a)
-	case "start":
-		if observed != "running" {
-			return a, proxmox.ErrUncertain
-		}
+	case stepReadiness:
 		if a.Stage != "done" {
 			a, err = m.confirmStartRunning(ctx, a)
 			if err != nil {
@@ -812,28 +784,6 @@ func (m *provider) beginStart(ctx context.Context, a store.Agent, operationID st
 		return e
 	})
 	return a, err
-}
-
-// resumeStart продолжает отложенный запуск. Исчезнувшая CT завершает
-// операцию ошибкой, как после stop-стадии. Работающую CT запустили мимо
-// brood (#277): Start этой операции не отправлялся, и задачи PVE, чей исход
-// неизвестен, нет. Стадия согласуется наблюдением без записи в PVE, как
-// start работающей CT (confirmStartRunning), а running публикует только
-// проверка готовности гостя следующим проходом.
-func (m *provider) resumeStart(ctx context.Context, client proxmoxAPI, a store.Agent) (store.Agent, error) {
-	config, observed, err := observation(ctx, client, a)
-	if err != nil {
-		return a, err
-	}
-	switch observed {
-	case "stopped":
-		return m.launchStart(ctx, client, a, config.Digest)
-	case "absent":
-		return m.server.store.ConfirmAgentStage(ctx, a.UID, a.Revision, a.OperationID, a.Stage, observed)
-	case "running":
-		return m.confirmStartRunning(ctx, a)
-	}
-	return a, proxmox.ErrUncertain
 }
 
 // launchStart отправляет незапрошенный start CT,
