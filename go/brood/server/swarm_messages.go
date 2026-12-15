@@ -39,10 +39,10 @@ func (m *provider) swarmMessageRouter() relay.MessageRouter {
 		defer cancel()
 		from, err := m.server.store.GetAgent(ctx, fromUID)
 		if err != nil || from.Phase == "deleted" {
-			return relay.MessageResponse{OK: false, Verdict: "sender is not an active actor"}
+			return relay.MessageResponse{NotSent: true, Verdict: "sender is not an active agent"}
 		}
 		if req.From != from.Name {
-			return relay.MessageResponse{OK: false, Verdict: "from does not match the sending actor"}
+			return relay.MessageResponse{NotSent: true, Verdict: "from does not match the sending agent"}
 		}
 		if req.To == telegramOperator {
 			// Адресат operator — владелец роя; канал к нему — Telegram.
@@ -56,17 +56,17 @@ func (m *provider) swarmMessageRouter() relay.MessageRouter {
 		}
 		to, err := m.server.store.LookupAgent(ctx, from.SwarmID, req.To)
 		if err != nil {
-			return relay.MessageResponse{OK: false, Verdict: fmt.Sprintf("no actor %s in this swarm", req.To)}
+			return relay.MessageResponse{NotSent: true, Verdict: fmt.Sprintf("no agent %s in this swarm", req.To)}
 		}
 		if to.UID == from.UID {
-			return relay.MessageResponse{OK: false, Verdict: "cannot message itself"}
+			return relay.MessageResponse{NotSent: true, Verdict: "cannot message itself"}
 		}
 		if m.hub == nil || !m.hub.Connected(to.UID, to.Incarnation) {
-			return relay.MessageResponse{OK: false, Verdict: "recipient is not connected"}
+			return relay.MessageResponse{NotSent: true, Verdict: "recipient is not connected"}
 		}
 		deliver := m.deliverMessage
 		if deliver == nil {
-			return relay.MessageResponse{OK: false, Verdict: "recipient is not connected"}
+			return relay.MessageResponse{NotSent: true, Verdict: "recipient is not connected"}
 		}
 		// Контекст доставки выводится от Background: WaitSec до 300 с —
 		// обещание контракта, ребёнок 30-секундного роутерного контекста
@@ -75,14 +75,11 @@ func (m *provider) swarmMessageRouter() relay.MessageRouter {
 		dctx, dcancel := context.WithTimeout(context.Background(), command.CallTimeout(req.WaitSec))
 		defer dcancel()
 		resp, err := deliver(dctx, to.UID, to.Incarnation, req)
-		if err != nil || !resp.OK {
-			verdict := resp.Verdict
-			if verdict == "" {
-				verdict = "recipient did not confirm delivery"
-			}
-			// queued (#341): сессия адресата занята, сообщение стоит в её
-			// очереди; признак уходит отправителю вместе с вердиктом гостя.
-			return relay.MessageResponse{OK: false, Verdict: verdict, Queued: resp.Queued}
+		if err != nil {
+			return relay.MessageResponse{Verdict: "recipient did not confirm delivery"}
+		}
+		if !resp.OK && resp.Verdict == "" {
+			resp.Verdict = "recipient did not confirm delivery"
 		}
 		return resp
 	}

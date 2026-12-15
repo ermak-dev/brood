@@ -120,5 +120,19 @@ func (e CommandExecutor) Execute(ctx context.Context, invocation command.Invocat
 	}
 	var result command.Result
 	err = e.Client.callWithTimeout(ctx, http.MethodPost, "/api/commands/"+invocation.Name, body, &result, budget)
+	if invocation.Name == "send" {
+		var refusal *CommandError
+		switch {
+		case err != nil:
+			result = command.Result{Outcome: command.DeliveryUnknown}
+			if errors.As(err, &refusal) && !refusal.Unconfirmed {
+				result.Outcome = command.DeliveryRejected
+			}
+		case result.Outcome == "completed":
+			result.Outcome = command.Delivered
+		case result.Outcome != command.Delivered && !result.DeliveryUnconfirmed():
+			result.Outcome = command.DeliveryUnknown
+		}
+	}
 	return result, err
 }

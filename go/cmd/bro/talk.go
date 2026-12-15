@@ -64,9 +64,13 @@ func delivery(name string, result catalog.Result, err error) (verdict string, de
 	unconfirmed := "sent to " + name + "; delivery not confirmed, check with: bro tail " + name
 	var refusal *clientapi.CommandError
 	switch {
-	case err == nil && result.Outcome == "completed":
+	case result.Outcome == catalog.DeliveryUnknown:
+		return "delivery to " + name + " unknown; do not resend before checking with: bro tail " + name, false, nil
+	case err == nil && result.Outcome == catalog.DeliveryRejected:
+		return "not sent to " + name + ": " + result.Text, false, nil
+	case err == nil && (result.Outcome == catalog.Delivered || result.Outcome == "completed"):
 		return "delivered to " + name, true, nil
-	case err == nil && result.Outcome == "queued":
+	case err == nil && result.Outcome == catalog.DeliveryQueued:
 		// Сессия занята: сообщение стоит в её очереди и будет прочитано
 		// в конце хода. Повтор дал бы дубль.
 		return result.Text + "; check with: bro tail " + name, false, nil

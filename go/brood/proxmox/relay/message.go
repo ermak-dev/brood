@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	"brood.dev/go/brood/command"
 )
 
 // Канал сообщений роя: тот же гостевой relay-транспорт, что и терминал,
@@ -59,6 +61,20 @@ type MessageResponse struct {
 	Verdict   string `json:"verdict"`
 	NotSent   bool   `json:"notSent,omitempty"`
 	Queued    bool   `json:"queued,omitempty"`
+}
+
+// Delivery returns the receipt status independently of the guest's verdict text.
+func (r MessageResponse) Delivery() command.DeliveryOutcome {
+	switch {
+	case r.OK:
+		return command.Delivered
+	case r.NotSent && !r.Queued:
+		return command.DeliveryRejected
+	case r.Queued && !r.NotSent:
+		return command.DeliveryQueued
+	default:
+		return command.DeliveryUnknown
+	}
 }
 
 // encodeMessageFrame собирает один NDJSON-кадр запроса. Предел проверяется

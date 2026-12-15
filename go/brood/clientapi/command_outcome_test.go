@@ -42,3 +42,37 @@ func TestCommandErrorPreservesSafeUnconfirmedWarning(t *testing.T) {
 		})
 	}
 }
+
+func TestSendDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		status             int
+		header, body, want string
+	}{
+		{200, "", `{"outcome":"invented"}`, "unknown"},
+		{200, "", `{"outcome":"completed"}`, "delivered"},
+		{200, "", `{"outcome":"unconfirmed"}`, "unknown"},
+		{200, "", `{}`, "unknown"},
+		{409, "rejected", `{}`, "rejected"},
+		{409, "unconfirmed", `{}`, "unknown"},
+		{403, "", `{}`, "unknown"},
+		{403, "rejected", `{}`, "rejected"},
+		{502, "", `{}`, "unknown"},
+	} {
+		calls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if r.Header.Get("X-Brood-Delivery-Outcomes") != "1" {
+				t.Error("missing delivery capability")
+			}
+			w.Header().Set("X-Brood-Command-Outcome", tc.header)
+			w.WriteHeader(tc.status)
+			io.WriteString(w, tc.body)
+		}))
+		c, _ := New(server.URL)
+		result, err := (CommandExecutor{Client: c, SwarmID: "scope"}).Execute(t.Context(), command.Invocation{Name: "send", Arguments: json.RawMessage(`{"to":"peer","message":"hello"}`)})
+		server.Close()
+		if calls != 1 || result.Outcome != tc.want || (err != nil) != (tc.status != 200) {
+			t.Errorf("%+v: calls=%d result=%+v err=%v", tc, calls, result, err)
+		}
+	}
+}

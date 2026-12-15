@@ -154,6 +154,13 @@ func (c *command) catalogCommand(ctx context.Context, args []string, executor ca
 		return err
 	}
 	result, err := executor.Execute(ctx, invocation)
+	if invocation.Name == "send" && result.DeliveryUnconfirmed() {
+		if err != nil {
+			result.Text = err.Error()
+		}
+		fmt.Fprintf(c.out, "%s\noutcome: %s\n", result.Text, result.Outcome)
+		return errSilent
+	}
 	if err != nil {
 		return err
 	}
