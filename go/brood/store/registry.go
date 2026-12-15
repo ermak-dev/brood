@@ -107,6 +107,11 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 			return fmt.Errorf("migrate assignments: %w", err)
 		}
 		fallthrough
+	case version == 120 && want == schemaVersion:
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE agents ADD COLUMN model TEXT NOT NULL DEFAULT ''; PRAGMA user_version=121`); err != nil {
+			return fmt.Errorf("migrate agent model: %w", err)
+		}
+		fallthrough
 	case version == want:
 		for _, module := range schemaModules {
 			if err := module.verify(ctx, tx); err != nil {

@@ -58,6 +58,7 @@ export interface NewAgent {
   /** A pool from `profiles`. */
   pool: string;
   roleId: string;
+  model?: string;
   origin: string;
   noSecrets: boolean;
 }
@@ -114,11 +115,13 @@ export const agentsApi = {
     (await request<WireAgent[]>('GET', '/api/agents', undefined, signal)).map(fromWire),
   /** Names of the pools an agent of the swarm can be created in. */
   profiles: (swarm: string) => request<string[]>('GET', `${swarmPath(swarm)}/profiles`),
-  create: (swarm: string, { name, pool, roleId, origin, noSecrets }: NewAgent) =>
+  models: (swarm: string) => request<string[]>('GET', `${swarmPath(swarm)}/models`),
+  create: (swarm: string, { name, pool, roleId, model, origin, noSecrets }: NewAgent) =>
     request<unknown>('POST', `${swarmPath(swarm)}/agents`, {
       name,
       pool,
       roleId,
+      ...(model ? { model } : {}),
       ...(origin ? { origin } : {}),
       ...(noSecrets ? { noSecrets } : {}),
     }),

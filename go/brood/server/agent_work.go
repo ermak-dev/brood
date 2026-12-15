@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -222,7 +223,7 @@ func (m *provider) agentWorks(ctx context.Context, rows []store.AgentListRow, fr
 				return
 			}
 			if work.Model == "" {
-				work.Model = row.RoleModel
+				work.Model = cmp.Or(row.Model, row.RoleModel)
 			}
 			m.works.put(a, work)
 			mu.Lock()

@@ -9,10 +9,9 @@ import (
 	"testing"
 )
 
-// FEATURE: история роя переживает переход с релиза 117.
-// SPEC: проверка относится только к прочитанной версии, правки не теряются.
-func TestMemoryHistory(t *testing.T) {
-	ctx := context.Background()
+func release117DB(t *testing.T) string {
+	t.Helper()
+	ctx := t.Context()
 	path := release114DB(t)
 	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
@@ -31,6 +30,14 @@ func TestMemoryHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
+	return path
+}
+
+// FEATURE: история роя переживает переход с релиза 117.
+// SPEC: проверка относится только к прочитанной версии, правки не теряются.
+func TestMemoryHistory(t *testing.T) {
+	ctx := context.Background()
+	path := release117DB(t)
 	snap := filepath.Join(t.TempDir(), "snapshot")
 	meta, err := SnapshotDatabase(ctx, path, snap)
 	if err != nil {

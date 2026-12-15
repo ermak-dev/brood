@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"brood.dev/go/brood/actormodel"
+	"brood.dev/go/brood/app"
 )
 
 func actorModelBackend(cfg Config) Config {
@@ -111,6 +112,35 @@ func (s *Server) handleRoleModels(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, 403, "Only an administrator can list models for agent roles")
 		return
 	}
+	s.writeModelCatalog(w, r)
+}
+
+func (s *Server) handleSwarmModels(w http.ResponseWriter, r *http.Request) {
+	user, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.swarmForAction(w, r, user, app.ActionManageSwarm); !ok {
+		return
+	}
+	s.writeModelCatalog(w, r)
+}
+
+func (s *Server) validateAgentModel(ctx context.Context, model string) error {
+	if !actormodel.ValidName(model) {
+		return &app.APIError{Status: 400, Detail: "Invalid model ID. Choose a model from the agent gateway; no agent was created"}
+	}
+	models, err := s.roleModelCatalog(ctx)
+	if err != nil {
+		return &app.APIError{Status: 503, Detail: "Agent models are unavailable. Retry later or omit the model to use the role default; no agent was created"}
+	}
+	if !slices.Contains(models, model) {
+		return &app.APIError{Status: 400, Detail: "Model not available. Choose a model from the agent gateway or omit it to use the role default; no agent was created"}
+	}
+	return nil
+}
+
+func (s *Server) writeModelCatalog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	models, err := s.roleModelCatalog(r.Context())
 	if err != nil {

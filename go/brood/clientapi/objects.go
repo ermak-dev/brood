@@ -67,11 +67,12 @@ type AgentWork struct {
 }
 
 // AgentRequest describes a new agent. Pool is a name from PoolProfiles. An
-// empty Role and Origin leave the choice to the server.
+// empty Role, Model and Origin leave the choice to the server.
 type AgentRequest struct {
 	Name      string `json:"name"`
 	Pool      string `json:"pool"`
 	Role      string `json:"roleId,omitempty"`
+	Model     string `json:"model,omitempty"`
 	Origin    string `json:"origin,omitempty"`
 	NoSecrets bool   `json:"noSecrets,omitempty"`
 }
