@@ -15,7 +15,7 @@ func TestGuestReleaseInAgentWork(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{"session":"busy","release_id":"`+value+`"}`), &status); err != nil {
 			t.Fatal(err)
 		}
-		raw, err := json.Marshal(workVerdict(status))
+		raw, err := json.Marshal(workVerdict(status, false))
 		if err != nil {
 			t.Fatal(err)
 		}

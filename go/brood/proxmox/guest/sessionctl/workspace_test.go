@@ -226,3 +226,50 @@ func TestRolloutWorkspace(t *testing.T) {
 	writeFile(t, filepath.Join(e.root, "notes"), "work")
 	check("dirty")
 }
+
+// BUG: Ростер терял коммиты после переключения на чистую ветку.
+// HYPOTHESIS: Обмер начинает обход только с HEAD.
+// SOLUTION: Обойти объединение локальных веток и существующего HEAD.
+// RESULT: FIXED — коммит виден и после смены ветки, до появления удалённой ссылки.
+// STATUS: FIXED
+func TestRosterLocalBranches(t *testing.T) {
+	root := workspaceFixture(t).root
+	git := func(args ...string) { fixtureGit(t, root, args...) }
+	check := func(workspace string, want int) {
+		t.Helper()
+		got := cloneFacts(t.Context(), helperGit{home: actorHome, root: root})
+		if got.Workspace != workspace || got.Clone != relay.CloneGit || got.Branch == "" || got.Uncommitted != 0 || got.Unpushed != want {
+			t.Errorf("got %+v, want %d unpushed", got, want)
+		}
+	}
+	check(relay.WorkspaceLocal, 0)
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	git("checkout", "-qb", "side")
+	git("commit", "--allow-empty", "-m", "side")
+	git("branch", "alias")
+	git("checkout", "main")
+	check(relay.WorkspaceGit, 1)
+	git("checkout", "--orphan", "new")
+	git("rm", "-f", "tracked")
+	check(relay.WorkspaceGit, 1)
+	git("update-ref", "refs/remotes/origin/side", "side")
+	check(relay.WorkspaceGit, 0)
+	git("checkout", "--detach", "main")
+	git("commit", "--allow-empty", "-m", "detached")
+	check(relay.WorkspaceGit, 1)
+}
+
+func TestRosterPlainWorkspace(t *testing.T) {
+	git := helperGit{home: actorHome, root: t.TempDir()}
+	if got := cloneFacts(t.Context(), git); got.Workspace != relay.WorkspaceEmpty || got.Clone != relay.CloneNone {
+		t.Fatal(got)
+	}
+	writeFile(t, filepath.Join(git.root, ".notes"), "work")
+	if got := cloneFacts(t.Context(), git); got.Workspace != relay.WorkspaceNonempty || got.Clone != relay.CloneUnknown {
+		t.Fatal(got)
+	}
+	writeFile(t, filepath.Join(git.root, ".git"), "broken")
+	if got := cloneFacts(t.Context(), git); got.Workspace != relay.WorkspaceUnknown {
+		t.Fatal(got)
+	}
+}

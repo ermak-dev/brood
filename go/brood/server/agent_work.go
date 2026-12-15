@@ -40,6 +40,8 @@ const agentWorkParallel = 16
 // is the verdict; Detail explains it in words. Uncommitted and Unpushed are
 // nil when the clone was not measured.
 type agentWork struct {
+	Session     string `json:"session,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
 	Activity    string `json:"activity"`
 	Detail      string `json:"detail,omitempty"`
 	Branch      string `json:"branch,omitempty"`
@@ -84,46 +86,63 @@ func (c *agentWorkCache) put(a store.Agent, work agentWork) {
 	c.entries[a.UID] = agentWorkEntry{generation: a.Incarnation, work: work, at: time.Now()}
 }
 
-// workVerdict turns the guest's facts into the verdict. Free means that the
-// session is idle and the clone holds no unsaved work, not that the session is
-// silent; a clone that was not measured is unknown, never free.
-func workVerdict(status relay.AgentStatus) agentWork {
-	work := agentWork{Model: status.Model, ReleaseID: status.ReleaseID}
-	var held []string
-	if status.Clone == relay.CloneGit {
-		work.Branch = status.Branch
-		work.Uncommitted, work.Unpushed = &status.Uncommitted, &status.Unpushed
-		// Раздельно: несохранённые файлы и неотправленные коммиты — разный
-		// разговор с агентом.
-		if status.Uncommitted > 0 {
-			held = append(held, fmt.Sprintf("%d uncommitted", status.Uncommitted))
+// workspaceVerdict evaluates the workspace even when the session is busy.
+func workspaceVerdict(f relay.WorkspaceFacts, expected bool) agentWork {
+	work := agentWork{Workspace: f.Workspace, Activity: workUnknown, Detail: "the workspace could not be verified"}
+	switch f.Workspace {
+	case relay.WorkspaceEmpty, relay.WorkspaceNonempty:
+		switch {
+		case expected:
+			work.Detail = "the expected Git clone is missing; inspect the workspace"
+		case f.Workspace == relay.WorkspaceNonempty:
+			work.Activity, work.Detail = workIdle, "the workspace contains files outside Git"
+		case f.Clone == relay.CloneNone:
+			work.Activity, work.Detail = workFree, ""
 		}
-		if status.Unpushed > 0 {
-			held = append(held, fmt.Sprintf("%d unpushed", status.Unpushed))
+	case relay.WorkspaceGit, relay.WorkspaceLocal:
+		if f.Clone != relay.CloneGit || f.Uncommitted < 0 || f.Unpushed < 0 {
+			return work
+		}
+		work.Branch = f.Branch
+		work.Uncommitted = &f.Uncommitted
+		if f.Workspace == relay.WorkspaceLocal && expected {
+			work.Detail = "the expected clone has no remote branches; check the origin"
+			return work
+		}
+		work.Unpushed = &f.Unpushed
+		var held []string
+		if f.Uncommitted > 0 {
+			held = append(held, fmt.Sprintf("%d uncommitted", f.Uncommitted))
+		}
+		if f.Unpushed > 0 {
+			held = append(held, fmt.Sprintf("%d unpushed", f.Unpushed))
+		}
+		if len(held) > 0 {
+			work.Activity, work.Detail = workIdle, strings.Join(held, ", ")
+		} else {
+			work.Activity, work.Detail = workFree, ""
 		}
 	}
+	return work
+}
+
+// workVerdict lets only an idle session inherit the workspace verdict.
+func workVerdict(status relay.AgentStatus, expected bool) agentWork {
+	work := workspaceVerdict(status.WorkspaceFacts, expected)
+	work.Session, work.Model, work.ReleaseID = status.Session, status.Model, status.ReleaseID
 	switch status.Session {
 	case relay.SessionBusy:
-		work.Activity = workBusy
+		work.Activity, work.Detail = workBusy, ""
 	case relay.SessionNeedsAction:
 		work.Activity, work.Detail = workNeedsAction, "the session waits for an answer in its terminal"
 	case relay.SessionWaiting:
-		work.Activity = workWaiting
+		work.Activity, work.Detail = workWaiting, ""
 	case relay.SessionError:
 		work.Activity, work.Detail = workError, "the last turn failed: "+status.Error
 	case relay.SessionOffline:
 		work.Activity, work.Detail = workOffline, "no live Claude Code session"
 	case relay.SessionIdle:
-		switch {
-		case status.Clone == relay.CloneUnknown:
-			work.Activity, work.Detail = workUnknown, "the clone could not be measured"
-		case len(held) > 0:
-			// Сессия стоит, занят только клон: такого агента не ждут, а
-			// спасают его работу.
-			work.Activity, work.Detail = workIdle, strings.Join(held, ", ")
-		default:
-			work.Activity = workFree
-		}
+		return work
 	default:
 		work.Activity, work.Detail = workUnknown, "the session state is not recognized"
 	}
@@ -146,10 +165,12 @@ func (m *provider) askAgentWork(ctx context.Context, a store.Agent) agentWork {
 		return agentWork{Activity: workUnknown, Detail: "the agent runs an older brood-guest; reset it to update"}
 	}
 	var status relay.AgentStatus
+	// Отсутствующий или null-счётчик не доказывает ноль.
+	status.Uncommitted, status.Unpushed = -1, -1
 	if !reply.OK || json.Unmarshal([]byte(reply.Text), &status) != nil {
 		return agentWork{Activity: workUnknown, Detail: "the agent did not report its state"}
 	}
-	return workVerdict(status)
+	return workVerdict(status, a.Origin != "")
 }
 
 // agentWorks reports the work of the running agents among rows, by UID;
