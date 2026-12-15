@@ -32,6 +32,7 @@ func TestSwarmRecoveryAfterMasterReplacement(t *testing.T) {
 	create := func(name, r string, id int) store.Agent {
 		return start(must(s.store.ReserveAgent(ctx, store.Agent{UID: store.NewID(), Name: name, Role: r, DelegatorID: "owner", CTID: id, SwarmID: "swarm", PoolUID: pool.UID, OwnerNonce: store.NewID(), OperationID: store.NewID(), Resources: store.Resources{CPUMillicores: 1, MemoryBytes: 1, DiskBytes: 1}})))
 	}
+	s.provider.hub = rosterStatusHub{text: `{"session":"idle","workspace":"empty","clone":"none"}`}
 	master := create("master", role, 201)
 	agent := create("reviewer", "", 202)
 	call := func(a store.Agent, tool, args string) relay.SwarmResponse {
