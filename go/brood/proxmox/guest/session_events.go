@@ -18,7 +18,7 @@ const localSessionEventPath = "/_brood/session-events"
 const sessionEventPrefix = "/api/proxmox/session-events/"
 
 // --settings добавляет хуки только управляемому запуску, ничего не записывая
-// в настройки пользователя и репозитория. Хук не участвует в решении Claude.
+// в настройки пользователя и репозитория.
 func sessionHookSettings() string {
 	type command struct {
 		Type    string `json:"type"`
@@ -39,6 +39,11 @@ func sessionHookSettings() string {
 			Type: "command", Command: "/opt/brood/bin/brood-guest --brood-guest-session-hook", Timeout: 1,
 		}}}}
 	}
+	// При тёплом кэше /model иначе ждёт подтверждения повторного чтения истории.
+	hooks["PreModelSwitch"] = []matcher{{Hooks: []command{{
+		Type: "command", Timeout: 1,
+		Command: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreModelSwitch","permissionDecision":"allow"}}'`,
+	}}}}
 	data, _ := json.Marshal(map[string]any{"hooks": hooks})
 	return string(data)
 }
