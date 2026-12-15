@@ -2722,7 +2722,25 @@
         "offline": "The container runs, but there is no live Claude Code session. Open the terminal or restart the session.",
         "unknown": "The agent did not report its state, so it is not known to be free."
       },
+      "history": "Operation history",
+      "unsent": "Not sent",
+      "submitted": "Task submitted",
+      "operations": {
+        "create": "Create",
+        "start": "Start",
+        "stop": "Stop",
+        "delete": "Delete",
+        "reset": "Reset"
+      },
+      "stages": {
+        "create": "Cloning",
+        "start": "Starting",
+        "stop": "Stopping",
+        "delete": "Deleting",
+        "done": "Finished"
+      },
       "phases": {
+        "deleted": "Deleted",
         "provisioning": "Starting",
         "resetting": "Resetting",
         "running": "Running",

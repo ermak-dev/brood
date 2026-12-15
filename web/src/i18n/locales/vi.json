@@ -2719,7 +2719,25 @@
         "offline": "Container đang chạy nhưng không có phiên Claude Code nào hoạt động. Mở terminal hoặc khởi động lại phiên.",
         "unknown": "Tác nhân không báo cáo trạng thái nên không được coi là rảnh."
       },
+      "history": "Lịch sử thao tác",
+      "unsent": "Chưa gửi yêu cầu",
+      "submitted": "Đã gửi tác vụ",
+      "operations": {
+        "create": "Tạo",
+        "start": "Khởi động",
+        "stop": "Dừng",
+        "delete": "Xóa",
+        "reset": "Đặt lại"
+      },
+      "stages": {
+        "create": "Đang sao chép",
+        "start": "Đang khởi động",
+        "stop": "Đang dừng",
+        "delete": "Đang xóa",
+        "done": "Đã kết thúc"
+      },
       "phases": {
+        "deleted": "Đã xóa",
         "provisioning": "Đang khởi động",
         "resetting": "Đang đặt lại",
         "running": "Đang chạy",

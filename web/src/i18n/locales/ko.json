@@ -2713,7 +2713,25 @@
         "offline": "컨테이너는 실행 중이지만 살아 있는 Claude Code 세션이 없습니다. 터미널을 열거나 세션을 다시 시작하세요.",
         "unknown": "에이전트가 상태를 보고하지 않아 비어 있다고 볼 수 없습니다."
       },
+      "history": "작업 기록",
+      "unsent": "요청 미전송",
+      "submitted": "작업 제출됨",
+      "operations": {
+        "create": "생성",
+        "start": "시작",
+        "stop": "중지",
+        "delete": "삭제",
+        "reset": "초기화"
+      },
+      "stages": {
+        "create": "복제 중",
+        "start": "시작 중",
+        "stop": "중지 중",
+        "delete": "삭제 중",
+        "done": "종료됨"
+      },
       "phases": {
+        "deleted": "삭제됨",
         "provisioning": "시작 중",
         "resetting": "초기화 중",
         "running": "실행 중",

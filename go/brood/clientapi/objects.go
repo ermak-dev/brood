@@ -31,6 +31,8 @@ type Agent struct {
 	ProjectID     string `json:"projectId"`
 	ProjectName   string `json:"projectName"`
 	Role          string `json:"role"`
+	Operation     string `json:"operation"`
+	Stage         string `json:"stage"`
 	Phase         string `json:"phase"`
 	Desired       string `json:"desired"`
 	Pool          string `json:"pool"`
@@ -135,6 +137,25 @@ func (c *Client) Agent(ctx context.Context, swarm, name string) (Agent, error) {
 	var agent Agent
 	err := c.call(ctx, http.MethodGet, agentsPath(swarm)+"/"+url.PathEscape(name), nil, &agent)
 	return agent, err
+}
+
+// AgentOperation is one public lifecycle transition, not a session reservation.
+type AgentOperation struct {
+	At        string `json:"at"`
+	Operation string `json:"operation"`
+	Stage     string `json:"stage"`
+	Phase     string `json:"phase"`
+	Unsent    bool   `json:"unsent"`
+	Submitted bool   `json:"submitted"`
+	ErrorCode string `json:"errorCode"`
+	Error     string `json:"error"`
+}
+
+// AgentOperations returns recent lifecycle transitions, newest first.
+func (c *Client) AgentOperations(ctx context.Context, swarm, name string) ([]AgentOperation, error) {
+	var events []AgentOperation
+	err := c.call(ctx, http.MethodGet, agentsPath(swarm)+"/"+url.PathEscape(name)+"/operations", nil, &events)
+	return events, err
 }
 
 // AgentCreate asks the server to create an agent and returns it in its

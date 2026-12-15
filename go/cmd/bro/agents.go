@@ -262,6 +262,49 @@ func (c *command) agents(ctx context.Context, args []string) error {
 	return list.write(c.out)
 }
 
+func (c *command) operations(ctx context.Context, args []string) error {
+	flags := newFlags("operations")
+	asJSON := flags.Bool("json", false, "")
+	names, err := parseArgs(flags, args, 0)
+	if err != nil {
+		return err
+	}
+	if len(names) != 1 || names[0] == "" {
+		return errors.New("expected one agent name; see: bro operations --help")
+	}
+	op, swarm, err := c.selected(ctx)
+	if err != nil {
+		return err
+	}
+	events, err := op.client.AgentOperations(ctx, swarm.ID, names[0])
+	if err != nil {
+		return named(names[0], err)
+	}
+	if *asJSON {
+		return writeJSON(c.out, events)
+	}
+	list := operationsTable(events)
+	return list.write(c.out)
+}
+
+func operationsTable(events []clientapi.AgentOperation) table {
+	list := table{header: []string{"TIME", "OPERATION", "STAGE", "STATE", "TASK", "NOTE"}}
+	for _, e := range events {
+		task := "-"
+		if e.Unsent {
+			task = "not sent"
+		} else if e.Submitted {
+			task = "submitted"
+		}
+		note := e.Error
+		if note == "" {
+			note = e.ErrorCode
+		}
+		list.add(toneNone, e.At, e.Operation, e.Stage, e.Phase, task, note)
+	}
+	return list
+}
+
 func (c *command) status(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return unexpected("status", args)

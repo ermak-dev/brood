@@ -215,7 +215,8 @@ CGO выключен везде. Версию программы задаёт `-
 | `POST /api/swarms/{id}/transfer` | владелец | передать рой другому пользователю |
 | `GET /api/swarms/{id}/agents` | владелец | агенты роя |
 | `POST /api/swarms/{id}/agents` | владелец | создать агента: `{name, pool, roleId, model, origin, noSecrets}`; по умолчанию — стандартная роль, её модель, репозиторий проекта и доставка секретов |
-| `GET /api/swarms/{id}/agents/{name}` | владелец | агент |
+| `GET /api/swarms/{id}/agents/{name}` | владелец | агент; как и в списке, `operation` и `stage` описывают последнюю операцию и её текущий этап |
+| `GET /api/swarms/{id}/agents/{name}/operations` | владелец или администратор | До 100 последних переходов контейнера, новые сверху: `at`, `operation`, `stage`, `phase`, `unsent`, `submitted`, `errorCode`, `error`. `submitted` означает наличие привязанной задачи, а не её успех. Если оба флага ложны, нельзя делать вывод о неотправке. По занятому имени виден только текущий агент, по свободному — последний удалённый |
 | `POST /api/swarms/{id}/agents/{name}` | владелец | `{action}`: `start`, `stop` или `reset` |
 | `DELETE /api/swarms/{id}/agents/{name}` | владелец | удалить агента |
 | `GET /api/swarms/{id}/models` | владелец | модели шлюза для нового агента |

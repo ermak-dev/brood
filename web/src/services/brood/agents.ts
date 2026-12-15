@@ -9,7 +9,20 @@ export type AgentAction = 'start' | 'stop' | 'reset';
 type Action = AgentAction | 'delete' | 'terminal';
 type BlockedActions = Partial<Record<Action, string>>;
 
+export interface AgentOperation {
+  at: string;
+  operation: string;
+  stage: string;
+  phase: string;
+  unsent: boolean;
+  submitted: boolean;
+  error: string;
+  errorCode: string;
+}
+
 export interface Agent {
+  operation: string;
+  stage: string;
   blockedActions?: BlockedActions;
   name: string;
   swarmId: string;
@@ -64,6 +77,8 @@ export interface NewAgent {
 }
 
 interface WireAgent {
+  operation: string;
+  stage: string;
   blockedActions?: BlockedActions;
   name: string;
   swarm: string;
@@ -111,6 +126,8 @@ const swarmPath = (swarm: string) => `/api/swarms/${segment(swarm)}`;
 const agentPath = (swarm: string, name: string) => `${swarmPath(swarm)}/agents/${segment(name)}`;
 
 export const agentsApi = {
+  operations: (swarm: string, name: string, signal?: AbortSignal) =>
+    request<AgentOperation[]>('GET', `${agentPath(swarm, name)}/operations`, undefined, signal),
   list: async (signal?: AbortSignal) =>
     (await request<WireAgent[]>('GET', '/api/agents', undefined, signal)).map(fromWire),
   /** Names of the pools an agent of the swarm can be created in. */

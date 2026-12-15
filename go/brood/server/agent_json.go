@@ -65,6 +65,8 @@ type agentJSON struct {
 	ProjectID     string     `json:"projectId"`
 	ProjectName   string     `json:"projectName"`
 	Role          string     `json:"role"`
+	Operation     string     `json:"operation"`
+	Stage         string     `json:"stage"`
 	Phase         string     `json:"phase"`
 	Desired       string     `json:"desired"`
 	Generation    int64      `json:"generation"`
@@ -102,7 +104,7 @@ func toAgentJSON(sw app.Swarm, project, role string, a store.Agent, p store.Pool
 	return agentJSON{
 		BlockedActions: blockedActions(a, p),
 		Name:           a.Name, UID: a.UID, Swarm: sw.ID, SwarmName: sw.Name, ProjectID: sw.ProjectID, ProjectName: project,
-		Role: role, Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
+		Operation: a.Operation, Stage: a.Stage, Role: role, Phase: agentPhase(a), Desired: a.Desired, Generation: a.Incarnation,
 		Error: a.Error, ErrorCode: a.ErrorCode,
 		Pool: p.Name, Node: p.Source.Node, CTID: a.CTID, Profile: a.Template.Profile, Origin: a.Origin, NoSecrets: a.NoSecrets,
 		CPUMillicores: a.Resources.CPUMillicores, MemoryBytes: a.Resources.MemoryBytes, DiskBytes: a.Resources.DiskBytes,

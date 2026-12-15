@@ -26,6 +26,7 @@ var schemaModules = []schemaModule{
 	{id: "agent-roles", create: func() string { return agentRoleSchema + ";" + agentRoleDefaultIndex }, verify: verifyAgentRoleSchema},
 	{id: "role-fixtures", create: func() string { return roleFixtureSchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, roleFixtureSchema) }},
 	{id: "inventory", create: inventoryFullSchema, verify: verifyInventorySchema},
+	{id: "agent-history", create: func() string { return historySchema }, verify: verifyHistory},
 	{id: "actor-operations", create: func() string { return actorOperationSchema }, verify: verifyActorOperationSchema},
 	{id: "project-secret", create: func() string { return projectSecretSchema }, verify: verifyProjectSecretSchema},
 	{id: "origin", create: func() string { return projectRepositorySchema }, verify: verifyOriginSchema},
@@ -110,6 +111,13 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
 	case version == 120 && want == schemaVersion:
 		if _, err := tx.ExecContext(ctx, `ALTER TABLE agents ADD COLUMN model TEXT NOT NULL DEFAULT ''; PRAGMA user_version=121`); err != nil {
 			return fmt.Errorf("migrate agent model: %w", err)
+		}
+		fallthrough
+	case version == 121 && want == schemaVersion:
+		if _, err := tx.ExecContext(ctx, historySchema+`;
+ INSERT INTO agent_history SELECT uid,NULL,updated_at,operation,stage,phase,unsent,upid<>'',error_code,error FROM agents;
+ PRAGMA user_version=122`); err != nil {
+			return fmt.Errorf("migrate agent history: %w", err)
 		}
 		fallthrough
 	case version == want:

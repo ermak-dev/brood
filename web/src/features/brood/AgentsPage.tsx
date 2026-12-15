@@ -391,6 +391,46 @@ function CreateAgent({
   );
 }
 
+function OperationHistory({ swarmId, name }: Pick<Agent, 'swarmId' | 'name'>) {
+  const { t, i18n } = useTranslation();
+  const load = useCallback(
+    (signal?: AbortSignal) => agentsApi.operations(swarmId, name, signal),
+    [swarmId, name]
+  );
+  const history = useResource(load, POLL_MS);
+  return (
+    <PanelSection title={t('brood.agents.history')}>
+      {history.loading && <p>{t('brood.table.loading')}</p>}
+      {history.error && <p role="alert">{history.error}</p>}
+      <ol
+        className={broodStyles.operationHistory}
+        aria-label={t('brood.agents.history')}
+        tabIndex={0}
+      >
+        {history.data?.map((event, index) => (
+          <li key={`${event.at}-${index}`}>
+            <time className={broodStyles.fieldHint} dateTime={event.at}>
+              {new Date(event.at).toLocaleString(i18n.resolvedLanguage)}
+            </time>
+            <div>
+              {[
+                t(`brood.agents.operations.${event.operation}`),
+                t(`brood.agents.stages.${event.stage}`),
+                t(`brood.agents.phases.${event.phase}`),
+                event.unsent && t('brood.agents.unsent'),
+                event.submitted && event.stage !== 'done' && t('brood.agents.submitted'),
+              ]
+                .filter((label, i, labels) => label && labels.indexOf(label) === i)
+                .join(' · ')}
+            </div>
+            {(event.error || event.errorCode) && <div>{event.error || event.errorCode}</div>}
+          </li>
+        ))}
+      </ol>
+    </PanelSection>
+  );
+}
+
 export function AgentsPage() {
   const { t, i18n } = useTranslation();
   const [params] = useSearchParams();
@@ -583,6 +623,8 @@ export function AgentsPage() {
   const panel = (row: Row): PanelSpec => {
     const notice = (action: string) => t('brood.agents.requested', { action, name: row.name });
     const scope = `${row.projectName}/${row.swarmName}`;
+    const operation = row.operation && t(`brood.agents.operations.${row.operation}`);
+    const stage = row.stage && t(`brood.agents.stages.${row.stage}`);
     const resources = [
       row.cpuMillicores && t('brood.agents.cpu', { count: scaled(row.cpuMillicores, 1000) }),
       row.memoryBytes && t('brood.agents.memory', { count: scaled(row.memoryBytes, GIB) }),
@@ -597,6 +639,12 @@ export function AgentsPage() {
           <p className={styles.statusLine}>
             <span>{placement(row) || t('brood.agents.not_placed')}</span>
             <span>{roleLabel(row.role)}</span>
+            {operation && stage && (
+              <span>
+                {operation}
+                {operation !== stage && <b>{stage}</b>}
+              </span>
+            )}
             <span>
               {t('brood.agents.swarm')}
               <Link to={agentsOf(row.swarmId, row.projectId)}>{row.swarmName}</Link>
@@ -756,6 +804,7 @@ export function AgentsPage() {
             <Commands
               items={[
                 { label: t('brood.agents.command_join'), command: `bro join ${scope}` },
+                { label: t('brood.agents.history'), command: `bro operations ${row.name}` },
                 { label: t('brood.agents.command_attach'), command: `bro attach ${row.name}` },
                 {
                   label: t('brood.agents.command_send'),
@@ -766,6 +815,7 @@ export function AgentsPage() {
               ]}
             />
           </PanelSection>
+          <OperationHistory swarmId={row.swarmId} name={row.name} />
         </>
       ),
     };
