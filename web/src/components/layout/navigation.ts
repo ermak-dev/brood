@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import {
   IconBookOpen,
+  IconInbox,
+  IconCheckCircle2,
   IconSidebarAgents,
   IconSidebarAuthFiles,
   IconSidebarConfig,
@@ -46,6 +48,8 @@ const sections = (plugins: boolean): NavSection[] => [
       { path: '/roles', labelKey: 'nav.roles', icon: IconShield },
       { path: '/swarms', labelKey: 'nav.swarms', icon: IconSidebarSwarms },
       { path: '/agents', labelKey: 'nav.agents', icon: IconSidebarAgents },
+      { path: '/inbox', labelKey: 'nav.inbox', icon: IconInbox },
+      { path: '/assignments', labelKey: 'nav.assignments', icon: IconCheckCircle2 },
       { path: '/memory', labelKey: 'nav.memory', icon: IconBookOpen },
       { path: '/pools', labelKey: 'nav.pools', icon: IconSidebarPools },
       { path: '/users', labelKey: 'nav.users', icon: IconSidebarUsers },

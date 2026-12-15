@@ -8,6 +8,7 @@ import { accessApi, type Project, type Swarm } from '@/services/brood/access';
 import { useGuide } from './guide';
 import { useResource } from './hooks';
 import { IconArrowRight } from './icons';
+import { SwarmWork } from './SwarmWork';
 import { agentsOf, createIn, swarmsOf } from './routes';
 import { Field, FormSheet } from './table/dialogs';
 import { PanelSection, type PanelSpec } from './table/EntityPanel';
@@ -242,6 +243,7 @@ export function SwarmsPage() {
     ],
     details: (
       <>
+        <SwarmWork swarm={row.id} />
         <PanelSection title={t('brood.panel.details')}>
           <dl className={broodStyles.details}>
             <dt>{t('brood.name')}</dt>
