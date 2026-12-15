@@ -166,7 +166,7 @@ claude --dangerously-skip-permissions --mcp-config '{"mcpServers":{"brood":{"com
 | `agents` | — | Список агентов роя: имя, роль, состояние контейнера (`state`); у работающего агента — вердикт `activity` с пояснением `detail`, `branch`, `uncommitted`, `unpushed` и `model` ([MODEL.md](MODEL.md), «Работа агента»). Поле `self` — имя вызвавшего | нет |
 | `send` | `to`, `message`, `wait_seconds` (0–300, по умолчанию 0), `artifact_version_id`, `file`, `photo` | Сообщение агенту роя или владельцу (`to="operator"`) | да |
 | `tail` | `name`, `lines` (1–10000, по умолчанию 40), `grep` | Последний вывод агента, при `grep` — только строки с этим текстом | нет |
-| `slash` | `name`, `command` | Слэш-команда в сессию агента, например `/clear` | да |
+| `slash` | `name`, `command` | Слэш-команда в сессию агента, например `/clear`. `submitted` подтверждает только ввод, `completed` — [наблюдаемый эффект](TELEGRAM.md#слэш-команды-агенту) | да |
 | `add` | `name`, `origin`, `role`, `model`, `no_secrets` | Новый агент в рое; `origin` — SSH- или HTTPS-адрес Git-репозитория для его рабочего каталога, `role` — имя роли, без него роль по умолчанию | да |
 | `start` | `name` | Запускает остановленного агента в его контейнере | да |
 | `stop` | `name` | Останавливает агента; контейнер и рабочий каталог остаются | да |

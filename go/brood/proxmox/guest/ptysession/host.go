@@ -37,6 +37,7 @@ type child struct {
 	exitErr  error
 	stopping bool
 	turn     sessionTurn
+	watch    *sessionWatch
 }
 type subscription struct {
 	conn     net.Conn
@@ -358,6 +359,8 @@ func (h *Host) inputLocked(p *child, data []byte) (bool, error) {
 	if len(data) == 0 || len(data) > maxInput {
 		return false, errors.New("PTY input must contain 1..16384 bytes")
 	}
+	p.watch.finish()
+	p.watch = nil
 	// Неблокирующая запись не позволяет зависшему приложению удержать mutex.
 	n, err := unix.Write(int(p.master.Fd()), data)
 	if err != nil {
@@ -513,6 +516,11 @@ func (h *Host) requestLocked(r Request) Reply {
 					reply.Outcome = "unknown"
 				}
 				return reply
+			}
+			// Пока держим mu после записи, ни один хук ещё не мог пройти.
+			if r.Watch != "" && ValidSessionID(r.Previous) && h.config.OnSessionEvent != nil {
+				p.watch = &sessionWatch{source: r.Watch, previous: r.Previous, done: make(chan struct{})}
+				return h.awaitReceiptLocked(p, p.watch)
 			}
 		}
 		return h.replyLocked()

@@ -16,6 +16,8 @@ const sessionHeartbeat = 6 * time.Second
 
 // SessionHook is the local, already-filtered subset of a Claude Code hook.
 type SessionHook struct {
+	Source    string `json:"source,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 	Epoch     string `json:"epoch"`
 	SessionID string `json:"session_id"`
 	Signal    string `json:"signal"`
@@ -103,6 +105,7 @@ func (h *Host) sessionHookLocked(hook *SessionHook) {
 		hook.Epoch != p.state.Epoch || !ValidSessionID(hook.SessionID) {
 		return
 	}
+	p.watch.observe(hook)
 	t := &p.turn
 	switch hook.Signal {
 	case "start", "prompt":
@@ -142,7 +145,7 @@ func (h *Host) sessionHookLocked(hook *SessionHook) {
 				(t.pauseID == "" || t.pauseID == hook.ToolUseID) {
 				h.emitSessionStateLocked(t, "working", "")
 			}
-		case "idle":
+		case "idle", "end":
 			h.endTurnLocked(t)
 		}
 	}

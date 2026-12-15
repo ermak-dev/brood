@@ -42,6 +42,8 @@ type State struct {
 
 // Request starts every connection. Attach switches to Frame after its Reply.
 type Request struct {
+	Watch    string       `json:"watch,omitempty"`
+	Previous string       `json:"previous,omitempty"`
 	Action   string       `json:"action"`
 	Proof    string       `json:"proof,omitempty"`
 	Data     []byte       `json:"data,omitempty"`
@@ -54,6 +56,7 @@ type Request struct {
 
 // Reply reports complete, refused, or unknown mutation outcome.
 type Reply struct {
+	Receipt string `json:"receipt,omitempty"`
 	OK      bool   `json:"ok"`
 	Outcome string `json:"outcome"`
 	Error   string `json:"error,omitempty"`
