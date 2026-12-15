@@ -20,9 +20,9 @@ const (
 	DeliveryUnknown  = "unknown"
 )
 
-// DeliveryUnconfirmed reports a non-successful send, not permission to retry.
+// DeliveryUnconfirmed reports a rejection or an unknown outcome, not permission to retry.
 func (r Result) DeliveryUnconfirmed() bool {
-	return r.Outcome == DeliveryRejected || r.Outcome == DeliveryQueued || r.Outcome == DeliveryUnknown
+	return r.Outcome == DeliveryRejected || r.Outcome == DeliveryUnknown
 }
 
 // AgentSend excludes the separate guest-to-operator notification channel.

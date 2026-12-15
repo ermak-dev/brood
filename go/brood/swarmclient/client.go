@@ -174,6 +174,10 @@ func exchange(ctx context.Context, conn net.Conn, invocation command.Invocation)
 		return failed()
 	}
 	result := command.Result{Text: response.Text, Data: response.Data, Outcome: response.Outcome}
+	if agentSend && result.Outcome == command.DeliveryQueued {
+		// В протоколе v1 очередь передаётся с ok=false: это не отказ и не повод повторить.
+		return result, nil
+	}
 	if agentSend {
 		result.Outcome = command.GuestSendOutcome(response.OK, response.Outcome)
 	}

@@ -130,7 +130,7 @@ func (e CommandExecutor) Execute(ctx context.Context, invocation command.Invocat
 			}
 		case result.Outcome == "completed":
 			result.Outcome = command.Delivered
-		case result.Outcome != command.Delivered && !result.DeliveryUnconfirmed():
+		case result.Outcome != command.Delivered && result.Outcome != command.DeliveryQueued && !result.DeliveryUnconfirmed():
 			result.Outcome = command.DeliveryUnknown
 		}
 	}
