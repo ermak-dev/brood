@@ -97,3 +97,8 @@ func (s *Service) canAccessSwarm(ctx context.Context, user store.User, swarmID s
 	}
 	return sw.State != string(StateDeleted) && (user.IsAdmin || sw.OwnerID == user.ID), nil
 }
+
+// MayDelegate checks the target boundary after caller authorization. A nil sender is the operator.
+func MayDelegate(sender *store.Agent, target store.Agent) bool {
+	return sender == nil || sender.SwarmID == target.SwarmID && sender.UID != target.UID && (!sender.NoSecrets || target.NoSecrets)
+}

@@ -45,6 +45,14 @@ func TestAssignmentLifecycle(t *testing.T) {
 		return s.executeOperatorCommand(ctx, "owner", "swarm", "", inv)
 	}
 	assign := parse("assign", `{"to":"member","subject":"Review","body":"Check version 1"}`)
+	s.provider.works.put(member, agentWork{Activity: workFree})
+	for _, status := range []string{`{"session":"busy"}`, `{"session":"idle","workspace":"nonempty","clone":"unknown"}`, `{"session":"idle","clone":"git"}`} {
+		s.provider.hub = rosterStatusHub{text: status}
+		if _, err := op(assign); err == nil {
+			t.Fatalf("assigned despite %s", status)
+		}
+	}
+	s.provider.hub = rosterStatusHub{text: `{"session":"idle","workspace":"empty","clone":"none"}`}
 	var limit int64
 	if err := s.store.SetProjectBudget(ctx, "project", &limit); err != nil {
 		t.Fatal(err)

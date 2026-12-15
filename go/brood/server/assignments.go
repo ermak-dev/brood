@@ -52,6 +52,20 @@ func (s *Server) executeAssignment(ctx context.Context, swarm, userID string, fr
 		}
 		return s.provider.authorizeGuestPermission(ctx, current, assignmentPermission(inv.Name))
 	}
+	if inv.Name == "assign" {
+		if err := authorize(ctx); err != nil {
+			return command.Result{}, command.Refuse(app.ErrNotAllowed, "assignment not authorized; nothing changed, check the swarm and role")
+		}
+		var err error
+		target, err = s.store.LookupAgent(ctx, swarm, args.To)
+		if err != nil || target.Phase != "running" || !app.MayDelegate(from, target) {
+			return command.Result{}, command.Refuse(nil, "agent unavailable; nothing saved, choose a running peer from agents")
+		}
+		// Не удерживаем единственное соединение с базой во время опроса гостя.
+		if work := s.provider.askAgentWork(ctx, target); work.Activity != workFree {
+			return command.Result{}, command.Refusef(nil, "agent %q is %s; nothing saved, inspect agents and choose a free agent", target.Name, work.Activity)
+		}
+	}
 	err := s.store.WithTx(ctx, func(ctx context.Context) error {
 		if err := authorize(ctx); err != nil {
 			return err
@@ -62,15 +76,8 @@ func (s *Server) executeAssignment(ctx context.Context, swarm, userID string, fr
 			data, err = s.store.Assignments(ctx, swarm, args.Before, args.Active)
 			return err
 		case "assign":
-			target, err = s.store.LookupAgent(ctx, swarm, args.To)
-			if err != nil {
-				return err
-			}
 			var author string
 			if from != nil {
-				if from.UID == target.UID || from.NoSecrets && !target.NoSecrets {
-					return app.ErrNotAllowed
-				}
 				author = from.Name
 			} else {
 				u, err := s.store.GetUser(ctx, userID)

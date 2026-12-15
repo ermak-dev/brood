@@ -7,7 +7,7 @@ var assignmentNumber = func() Arg {
 	return a
 }()
 
-var assignSpec = spec("assign", "Save a new assignment for a running agent and attempt one notification. Check assignments before retrying.", false, false, true,
+var assignSpec = spec("assign", "Save a new assignment for a free agent and attempt one notification. Check assignments before retrying.", false, false, true,
 	Arg{Name: "to", Type: "string", Positional: true, Required: true, MaxLength: 63}, Arg{Name: "subject", Type: "string", Positional: true, Required: true, MaxLength: 160}, Arg{Name: "body", Type: "string", MaxLength: 4096}, integer("parent", nil, 1, 2147483647))
 var assignmentsSpec = spec("assignments", "Read this swarm's assignments, newest first. Use before with the last number to read the next page. Reports are claims, not approvals.", true, false, true, integer("before", nil, 1, 2147483647), Arg{Name: "active", Type: "boolean", Default: false})
 var acceptSpec = spec("accept", "Start or resume your assignment.", false, false, true, assignmentNumber)
