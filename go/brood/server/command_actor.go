@@ -17,6 +17,7 @@ type actorCommandArguments struct {
 	Origin    string `json:"origin"`
 	NoSecrets bool   `json:"no_secrets"`
 	Role      string `json:"role"`
+	Model     string `json:"model"`
 }
 
 func parseActorCommand(inv command.Invocation) (actorCommandArguments, error) {
@@ -166,7 +167,7 @@ func (m *provider) executeLifecycleCommand(ctx context.Context, original store.A
 		if err != nil {
 			return command.Result{}, command.Refuse(nil, "The agent was not created: the pool of this master is no longer available. Ask the operator.")
 		}
-		a, err := m.server.createAgent(ctx, from.DelegatorID, sw, pool, agentInput{Name: args.Name, RoleID: args.Role, Origin: args.Origin, NoSecrets: args.NoSecrets}, &from)
+		a, err := m.server.createAgent(ctx, from.DelegatorID, sw, pool, agentInput{Name: args.Name, RoleID: args.Role, Model: args.Model, Origin: args.Origin, NoSecrets: args.NoSecrets}, &from)
 		if err != nil && a.UID == "" {
 			return command.Result{}, command.Refuse(nil, addRefusal(err))
 		}

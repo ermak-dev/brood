@@ -168,6 +168,23 @@ function CreateAgent({
   const [chosenRole, setChosenRole] = useState('');
   const defaultRole = assignableRoles.find((role) => role.default)?.id ?? '';
   const roleId = assignableRoles.some(({ id }) => id === chosenRole) ? chosenRole : defaultRole;
+  const models = useResource(
+    useCallback(() => (swarm ? agentsApi.models(swarm) : Promise.resolve([])), [swarm])
+  );
+  const [model, setModel] = useState('');
+  const roleModel = assignableRoles.find((role) => role.id === roleId)?.model;
+  const modelOptions = [
+    {
+      value: '',
+      label: roleModel
+        ? t('brood.agents.role_model', { model: roleModel })
+        : t('brood.roles.model_default'),
+    },
+    ...(models.data ?? []).map((id) => ({ value: id, label: id })),
+  ];
+  if (model && !modelOptions.some((option) => option.value === model)) {
+    modelOptions.push({ value: model, label: t('brood.roles.model_not_listed', { model }) });
+  }
   const roleOptions = assignableRoles.map(({ id, name }) => ({ value: id, label: name }));
   const [checked, setChecked] = useState(false);
   const profileOptions = (profiles.data ?? []).map((name) => ({ value: name, label: name }));
@@ -236,13 +253,18 @@ function CreateAgent({
         return form.check() && swarm !== '' && profile !== '' && roleId !== '' && !roles.error;
       }}
       dirty={
-        (typed && form.dirty) || form.values.origin !== '' || roleId !== defaultRole || noSecrets
+        (typed && form.dirty) ||
+        form.values.origin !== '' ||
+        roleId !== defaultRole ||
+        model !== '' ||
+        noSecrets
       }
       submit={() =>
         agentsApi.create(swarm, {
           name,
           pool: profile,
           roleId,
+          model,
           origin: form.values.origin.trim(),
           noSecrets,
         })
@@ -279,7 +301,10 @@ function CreateAgent({
             placeholder={t('brood.agents.choose_swarm')}
             disabled={swarms.length === 0}
             ariaInvalid={Boolean(swarmProblem)}
-            onChange={setChosenSwarm}
+            onChange={(next) => {
+              setChosenSwarm(next);
+              setModel('');
+            }}
           />
         )}
       </Field>
@@ -324,6 +349,21 @@ function CreateAgent({
             disabled={roleOptions.length === 0 || Boolean(roles.error)}
             ariaInvalid={Boolean(roleProblem)}
             onChange={setChosenRole}
+          />
+        )}
+      </Field>
+      <Field
+        label={t('brood.agents.model')}
+        hint={models.loading ? t('brood.roles.models_loading') : t('brood.agents.model_hint')}
+        error={models.error ? t('brood.agents.models_unavailable') : undefined}
+      >
+        {(id) => (
+          <Select
+            id={id}
+            value={model}
+            options={modelOptions}
+            disabled={modelOptions.length === 1}
+            onChange={setModel}
           />
         )}
       </Field>

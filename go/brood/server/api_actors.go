@@ -21,6 +21,7 @@ func (s *Server) mountAgentAPI() {
 	s.mux.HandleFunc("POST /api/swarms/{id}/agents/{name}", s.handleSwarmAgent)
 	s.mux.HandleFunc("DELETE /api/swarms/{id}/agents/{name}", s.handleSwarmAgent)
 	s.mux.HandleFunc("GET /api/swarms/{id}/profiles", s.handleSwarmProfiles)
+	s.mux.HandleFunc("GET /api/swarms/{id}/models", s.handleSwarmModels)
 
 	// Терминал агента: пропуск и прямой поток WebSocket.
 	s.mux.HandleFunc("/api/swarms/{id}/proxy/agents/{name}", s.handleAgentTerminal)

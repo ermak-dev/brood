@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -41,8 +42,8 @@ func (s *Server) serveGuestRolePrompt(w http.ResponseWriter, r *http.Request) {
 	control := http.NewResponseController(w)
 	_ = control.SetWriteDeadline(time.Now().Add(15 * time.Second))
 	defer control.SetWriteDeadline(time.Time{})
-	if role.Model != "" {
-		w.Header().Set(actormodel.RoleModelHeader, role.Model)
+	if model := cmp.Or(g.actor.Model, role.Model); model != "" {
+		w.Header().Set(actormodel.RoleModelHeader, model)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(role.Prompt))

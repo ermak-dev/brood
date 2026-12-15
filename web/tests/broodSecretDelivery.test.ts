@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { agentsApi } from '../src/services/brood/agents';
 
-// FEATURE: Выбор доступа к секретам при создании агента.
+// FEATURE: Независимый выбор модели и доступа к секретам при создании агента.
 // SPEC: Отправляем запрет явно и сохраняем прежний запрос по умолчанию.
-// IMPLEMENTATION: Форма передаёт ограничение только при явном отказе от секретов.
+// IMPLEMENTATION: Форма передаёт только явно заданные модель и запрет секретов.
 // RESULT: IMPLEMENTED
 // STATUS: DONE
-test('agent creation opts out of project secrets only on request', async () => {
+test('agent creation sends model and secret policy independently', async () => {
   const original = globalThis.fetch;
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const bodies: unknown[] = [];
@@ -22,7 +22,14 @@ test('agent creation opts out of project secrets only on request', async () => {
     const fields = { name: 'review', pool: 'one', roleId: 'reader' };
     await agentsApi.create('team', { ...fields, origin: '', noSecrets: true });
     await agentsApi.create('team', { ...fields, origin: '', noSecrets: false });
-    expect(bodies).toEqual([{ ...fields, noSecrets: true }, fields]);
+    await agentsApi.create('team', { ...fields, origin: '', noSecrets: false, model: '' });
+    await agentsApi.create('team', { ...fields, origin: '', noSecrets: true, model: 'chosen' });
+    expect(bodies).toEqual([
+      { ...fields, noSecrets: true },
+      fields,
+      fields,
+      { ...fields, noSecrets: true, model: 'chosen' },
+    ]);
   } finally {
     globalThis.fetch = original;
     if (previous) Object.defineProperty(globalThis, 'document', previous);

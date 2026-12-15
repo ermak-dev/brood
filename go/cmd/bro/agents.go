@@ -305,6 +305,7 @@ func (c *command) add(ctx context.Context, args []string) error {
 	flags := newFlags("add")
 	pool := flags.String("pool", "", "")
 	as := flags.String("role", "", "")
+	model := flags.String("model", "", "")
 	origin := flags.String("origin", "", "")
 	noSecrets := flags.Bool("no-secrets", false, "")
 	noWait := flags.Bool("no-wait", false, "")
@@ -319,7 +320,7 @@ func (c *command) add(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	request := clientapi.AgentRequest{Origin: *origin, NoSecrets: *noSecrets}
+	request := clientapi.AgentRequest{Model: *model, Origin: *origin, NoSecrets: *noSecrets}
 	if *as != "" {
 		roles, err := op.client.AgentRoles(ctx)
 		if err != nil {

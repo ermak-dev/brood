@@ -25,6 +25,7 @@ type workloadOperation struct {
 	userID       string
 	rolloutImage string
 	role         string
+	model        string
 	parent       *store.Agent
 	origin       string
 	noSecrets    bool
@@ -259,7 +260,7 @@ func (o *workloadOperation) Apply() error {
 			Template: template, Role: o.role, DelegatorID: delegator, ParentUID: parentUID,
 			UID: store.NewID(), Name: o.name, SwarmID: o.swarm.ID, PoolUID: o.pool.UID,
 			Resources: resources, CTID: id, OwnerNonce: store.NewID(), OperationID: store.NewID(),
-			Origin: o.origin, NoSecrets: o.noSecrets,
+			Model: o.model, Origin: o.origin, NoSecrets: o.noSecrets,
 		})
 		if err != nil {
 			return err
@@ -465,14 +466,14 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request, userI
 // createAgent is shared by human creation and agent creation through add. The
 // role is an ID, a name or empty for the default one. A name retry returns its
 // original reservation without provider writes; a retry naming a different
-// origin or secret delivery policy conflicts. Origin resolution precedes admission.
+// origin, model or secret delivery policy conflicts. Origin resolution precedes admission.
 func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, pool store.Pool, input agentInput, parent *store.Agent) (store.Agent, error) {
 	name, role, origin := input.Name, input.RoleID, input.Origin
 	if name == telegramOperator {
 		// Имя operator на шине занято владельцем роя.
 		return store.Agent{}, &app.APIError{Status: 400, Detail: "The name operator is reserved for the human owner of the swarm. Choose another name."}
 	}
-	op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, name: name, action: "create", role: role, parent: parent, noSecrets: input.NoSecrets}
+	op := &workloadOperation{server: s, context: ctx, userID: userID, swarm: sw, pool: pool, name: name, action: "create", role: role, model: input.Model, parent: parent, noSecrets: input.NoSecrets}
 	s.provider.admission.RLock()
 	defer s.provider.admission.RUnlock()
 	assigned, err := s.store.ResolveAgentRole(ctx, role)
@@ -492,7 +493,7 @@ func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, p
 		op.noSecrets = op.noSecrets || parent.NoSecrets
 		a, err := s.store.LookupAgent(ctx, sw.ID, op.name)
 		if err == nil {
-			if a.ParentUID != parent.UID || a.PoolUID != pool.UID || a.NoSecrets != op.noSecrets {
+			if a.ParentUID != parent.UID || a.PoolUID != pool.UID || a.NoSecrets != op.noSecrets || a.Model != op.model {
 				return store.Agent{}, app.ErrExists
 			}
 			if origin != "" {
@@ -507,6 +508,11 @@ func (s *Server) createAgent(ctx context.Context, userID string, sw app.Swarm, p
 			return a, nil
 		}
 		if !errors.Is(err, store.ErrNotFound) {
+			return store.Agent{}, err
+		}
+	}
+	if op.model != "" {
+		if err := s.validateAgentModel(ctx, op.model); err != nil {
 			return store.Agent{}, err
 		}
 	}

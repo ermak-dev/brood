@@ -214,10 +214,11 @@ CGO выключен везде. Версию программы задаёт `-
 | `GET`, `DELETE /api/swarms/{id}` | владелец | рой; удалить рой без агентов |
 | `POST /api/swarms/{id}/transfer` | владелец | передать рой другому пользователю |
 | `GET /api/swarms/{id}/agents` | владелец | агенты роя |
-| `POST /api/swarms/{id}/agents` | владелец | создать агента: `{name, pool, roleId, origin}`; пустые роль и репозиторий — роль по умолчанию и репозиторий проекта |
+| `POST /api/swarms/{id}/agents` | владелец | создать агента: `{name, pool, roleId, model, origin, noSecrets}`; по умолчанию — стандартная роль, её модель, репозиторий проекта и доставка секретов |
 | `GET /api/swarms/{id}/agents/{name}` | владелец | агент |
 | `POST /api/swarms/{id}/agents/{name}` | владелец | `{action}`: `start`, `stop` или `reset` |
 | `DELETE /api/swarms/{id}/agents/{name}` | владелец | удалить агента |
+| `GET /api/swarms/{id}/models` | владелец | модели шлюза для нового агента |
 | `GET /api/swarms/{id}/profiles` | владелец | имена пулов, в которых можно создать агента |
 | `/api/swarms/{id}/proxy/agents/{name}/` | владелец | терминал агента: выдаёт адрес `/agent-view/...` для подключения в течение 10 минут и перенаправляет на него; `?mode=rw` — терминал с вводом, `?mode=ro` — снимки экрана |
 | `POST /api/commands/{tool}` | по команде | выполнить команду каталога, см. ниже |

@@ -21,6 +21,7 @@ type agentInput struct {
 	Name      string `json:"name"`
 	Pool      string `json:"pool"`
 	RoleID    string `json:"roleId"`
+	Model     string `json:"model"`
 	Origin    string `json:"origin"`
 	NoSecrets bool   `json:"noSecrets"`
 }
@@ -44,7 +45,7 @@ func readAgentInput(w http.ResponseWriter, r *http.Request) (agentInput, bool) {
 		writeDetail(w, http.StatusBadRequest, typed.Field+" must be a string; no agent was created")
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
 		field := strings.TrimPrefix(err.Error(), "json: unknown field ")
-		writeDetail(w, http.StatusBadRequest, "unknown agent field "+field+"; no agent was created. An agent takes name, pool, roleId, origin and noSecrets")
+		writeDetail(w, http.StatusBadRequest, "unknown agent field "+field+"; no agent was created. An agent takes name, pool, roleId, model, origin and noSecrets")
 	default:
 		writeDetail(w, http.StatusBadRequest, "malformed request body; no agent was created")
 	}
