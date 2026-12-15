@@ -54,6 +54,7 @@ type Agent struct {
 // unknown; Detail explains it. Uncommitted and Unpushed are nil when the
 // clone was not measured.
 type AgentWork struct {
+	Assignment  string `json:"assignment,omitempty"`
 	Session     string `json:"session,omitempty"`
 	Workspace   string `json:"workspace,omitempty"`
 	Activity    string `json:"activity"`

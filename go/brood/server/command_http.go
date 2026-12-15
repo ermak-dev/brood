@@ -74,6 +74,8 @@ func (s *Server) executeOperatorCommand(ctx context.Context, userID, swarmID, ca
 		return s.executeActorCommand(ctx, userID, swarmID, inv)
 	case "tail", "slash", "restart", "fresh":
 		return s.executeOperatorSessionCommand(ctx, userID, swarmID, caller, inv)
+	case "assign", "assignments", "accept", "block", "report", "cancel":
+		return s.executeAssignment(ctx, swarmID, userID, nil, inv)
 	case "agents":
 		return s.agentRoster(ctx, swarmID, "")
 	case "memory_list", "memory_get", "memory_put", "memory_check":

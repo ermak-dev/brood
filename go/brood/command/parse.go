@@ -255,7 +255,11 @@ func ParseCLI(argv []string) (Invocation, error) {
 			}
 			a = positionals[pos]
 			pos++
-			value = token
+			var err error
+			value, err = cliValue(a, token)
+			if err != nil {
+				return Invocation{}, err
+			}
 		}
 		if _, exists := values[a.Name]; exists {
 			return Invocation{}, fmt.Errorf("duplicate argument %q", a.Name)

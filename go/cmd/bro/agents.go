@@ -39,6 +39,7 @@ type agentRow struct {
 // work — что делает работающий агент и что лежит в его клоне. Activity —
 // вердикт: free, busy, idle, needs_action, waiting, error, offline, unknown.
 type work struct {
+	Assignment  string `json:"assignment,omitempty"`
 	Session     string `json:"session,omitempty"`
 	Workspace   string `json:"workspace,omitempty"`
 	Activity    string `json:"activity,omitempty"`
@@ -128,7 +129,7 @@ func allRows(agents []clientapi.Agent) []agentRow {
 		row := placement(agent)
 		row.Swarm = agent.ProjectName + "/" + agent.SwarmName
 		if w := agent.Work; w != nil {
-			row.work = work{Session: w.Session, Workspace: w.Workspace, Activity: w.Activity, Detail: w.Detail, Branch: w.Branch, Uncommitted: w.Uncommitted, Unpushed: w.Unpushed, Model: w.Model, ReleaseID: w.ReleaseID}
+			row.work = work{Assignment: w.Assignment, Session: w.Session, Workspace: w.Workspace, Activity: w.Activity, Detail: w.Detail, Branch: w.Branch, Uncommitted: w.Uncommitted, Unpushed: w.Unpushed, Model: w.Model, ReleaseID: w.ReleaseID}
 		}
 		rows = append(rows, row)
 	}
