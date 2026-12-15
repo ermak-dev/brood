@@ -35,8 +35,10 @@ func (s *Server) handleAgentRoles(w http.ResponseWriter, r *http.Request) {
 			apiError(w, r, err)
 			return
 		}
-		if !user.IsAdmin {
-			for i := range roles {
+		for i := range roles {
+			// Старые установки могут хранить права, которые теперь есть только у человека.
+			roles[i].Permissions = slices.DeleteFunc(roles[i].Permissions, func(p string) bool { return p == "rm" || p == "reset" })
+			if !user.IsAdmin {
 				roles[i].Agents, roles[i].Prompt = []string{}, ""
 			}
 		}

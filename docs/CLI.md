@@ -345,7 +345,7 @@ source <(bro completion zsh)     # zsh
 `--guest` или `BROOD_EXECUTION_MODE=guest`. В этом режиме нет входа и выбора
 роя: команды идут через локальный брокер `brood-guest` на сервер от имени
 агента и действуют в его рое. Доступны `agents`, `send`, `tail`, `slash`,
-`add`, `rm`, `start`, `stop`, `restart`, `fresh`, `reset`, `diagnose`, `mcp`
+`add`, `start`, `stop`, `restart`, `fresh`, `diagnose`, `mcp`
 и `build --plan`; что из этого разрешено, зависит от роли агента
 ([MODEL.md](MODEL.md)). Адресат `operator` в `send` — владелец роя. Аргументы
 в этом режиме задаются так, как их показывает `bro --guest COMMAND --help`.

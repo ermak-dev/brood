@@ -182,7 +182,7 @@ func (s *Server) commandPreflight(ctx context.Context, user store.User, scope st
 			return command.Refuse(app.ErrConflict, "the swarm is not active; nothing changed"), nil
 		}
 	}
-	if !spec.Guest && !user.IsAdmin {
+	if !spec.Guest && !command.NeedsSwarm(inv.Name) && !user.IsAdmin {
 		return command.Refuse(app.ErrNotAllowed, "administrator access required"), nil
 	}
 	return nil, nil

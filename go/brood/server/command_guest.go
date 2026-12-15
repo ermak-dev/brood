@@ -41,7 +41,7 @@ func (m *provider) handleActorCommand(ctx context.Context, from store.Agent, inv
 		return commandSwarmResponse(m.executeGuestSessionCommand(ctx, from, inv))
 	case "agents":
 		return commandSwarmResponse(m.server.agentRoster(ctx, from.SwarmID, from.Name))
-	case "add", "rm", "stop", "start", "reset":
+	case "add", "stop", "start":
 		return commandSwarmResponse(m.executeLifecycleCommand(ctx, from, inv))
 	case "memory_list", "memory_get", "memory_put", "memory_check":
 		if err := m.authorizeGuestPermission(ctx, from, inv.Name); err != nil {
