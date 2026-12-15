@@ -29,6 +29,14 @@ export interface ProjectLimits {
   max_memory_bytes: string | null;
 }
 
+export interface ProjectBudget {
+  limit: string | null;
+  tokens: number;
+  requests: number;
+  unavailable: number;
+  status: 'unlimited' | 'ok' | 'warning' | 'exhausted';
+}
+
 /** A row of the project list: everything the table and the panel show. */
 export interface Project {
   id: string;
@@ -103,6 +111,10 @@ export const accessApi = {
     request<void>('POST', `${projectPath(id)}/members`, { username }),
   removeMember: (id: string, username: string) =>
     request<void>('DELETE', `${projectPath(id)}/members/${segment(username)}`),
+  budget: (id: string, signal?: AbortSignal) =>
+    request<ProjectBudget>('GET', `${projectPath(id)}/budget`, undefined, signal),
+  setBudget: (id: string, limit: string | null) =>
+    request<ProjectBudget>('PUT', `${projectPath(id)}/budget`, { limit }),
   setLimits: (id: string, limits: ProjectLimits) =>
     request<void>('PUT', `${projectPath(id)}/capacity`, limits),
   images: async (id: string, signal?: AbortSignal) =>

@@ -113,7 +113,7 @@ func apiError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, app.ErrInvalidWorkload), errors.Is(err, app.ErrInvalidCapacity):
 		status = http.StatusBadRequest
-	case errors.As(err, &limitError):
+	case errors.Is(err, store.ErrBudgetExceeded), errors.As(err, &limitError):
 		status = http.StatusConflict
 	case errors.Is(err, app.ErrNotAllowed):
 		status = http.StatusForbidden

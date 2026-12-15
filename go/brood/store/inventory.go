@@ -351,6 +351,9 @@ func (s *Store) ReserveAgent(ctx context.Context, a Agent) (Agent, error) {
 		if sw.State != "active" {
 			return fmt.Errorf("agent requires an active swarm")
 		}
+		if err := s.CheckProjectBudget(ctx, sw.ProjectID); err != nil {
+			return err
+		}
 		role, err := s.getAgentRole(ctx, a.Role, false)
 		if err != nil {
 			return err

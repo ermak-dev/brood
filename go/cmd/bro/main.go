@@ -121,6 +121,8 @@ func (c *command) operatorCommand(ctx context.Context, args []string) error {
 		return c.auth(ctx, name, rest)
 	case "status":
 		return c.status(ctx, rest)
+	case "budget":
+		return c.budget(ctx, rest)
 	case "projects":
 		return c.projects(ctx, rest)
 	case "swarms":

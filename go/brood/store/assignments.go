@@ -75,9 +75,16 @@ func (s *Store) Assign(ctx context.Context, swarm string, a Assignment) (Assignm
 		return Assignment{}, ErrAssignmentText
 	}
 	err := s.WithTx(ctx, func(ctx context.Context) error {
+		sw, err := s.GetSwarm(ctx, swarm)
+		if err != nil {
+			return err
+		}
+		if err := s.CheckProjectBudget(ctx, sw.ProjectID); err != nil {
+			return err
+		}
 		db := s.conn(ctx)
 		now := nowRFC3339()
-		err := a.scan(db.QueryRowContext(ctx, `INSERT INTO assignments(swarm_id,`+assignmentColumns+`)
+		err = a.scan(db.QueryRowContext(ctx, `INSERT INTO assignments(swarm_id,`+assignmentColumns+`)
    SELECT s.id,(SELECT coalesce(max(number),0)+1 FROM assignments WHERE swarm_id=s.id),
           ?,?,a.name,a.uid,a.incarnation,?,?,'assigned','','',?,?
    FROM agents a JOIN swarms s ON a.swarm_id=s.id

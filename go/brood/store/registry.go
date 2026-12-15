@@ -21,6 +21,7 @@ var schemaModules = []schemaModule{
 	{id: "core", create: func() string { return currentSchema + ";" + liveSwarmNameIndex }, verify: verifyCoreSchema},
 	{id: "inbox", create: inboxDDL, verify: verifyInbox},
 	{id: "assignments", create: assignmentDDL, verify: verifyAssignments},
+	{id: "gateway-usage", create: func() string { return budgetSchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, budgetSchema) }},
 	{id: "memory", create: func() string { return memorySchema }, verify: func(ctx context.Context, tx *sql.Tx) error { return checkSchema(ctx, tx, memorySchema) }},
 	{id: "project-capacity", create: func() string { return projectCapacitySchema }, verify: verifyProjectCapacitySchema},
 	{id: "agent-roles", create: func() string { return agentRoleSchema + ";" + agentRoleDefaultIndex }, verify: verifyAgentRoleSchema},
@@ -118,6 +119,11 @@ func prepareSchema(ctx context.Context, conn *sql.Conn, want int) error {
  INSERT INTO agent_history SELECT uid,NULL,updated_at,operation,stage,phase,unsent,upid<>'',error_code,error FROM agents;
  PRAGMA user_version=122`); err != nil {
 			return fmt.Errorf("migrate agent history: %w", err)
+		}
+		fallthrough
+	case version == 122 && want == schemaVersion:
+		if _, err := tx.ExecContext(ctx, budgetSchema+`; PRAGMA user_version=123`); err != nil {
+			return fmt.Errorf("migrate project budgets: %w", err)
 		}
 		fallthrough
 	case version == want:

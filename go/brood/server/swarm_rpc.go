@@ -28,6 +28,8 @@ func addRefusal(err error) string {
 		return prefix + "this master is no longer allowed to manage the swarm. Ask the operator."
 	case errors.Is(err, app.ErrExists), store.IsUniqueViolation(err):
 		return prefix + "the name is already taken in this swarm. Choose another name."
+	case errors.Is(err, store.ErrBudgetExceeded):
+		return prefix + store.ErrBudgetExceeded.Error()
 	case errors.Is(err, store.ErrPoolCapacity), errors.As(err, &limit):
 		return prefix + "the pool or the project has no room for one more agent. Delete an agent or ask the operator to raise the limit."
 	case errors.Is(err, store.ErrPoolUnavailable):

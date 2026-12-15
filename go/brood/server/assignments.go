@@ -100,7 +100,7 @@ func (s *Server) executeAssignment(ctx context.Context, swarm, userID string, fr
 		return err
 	})
 	switch {
-	case errors.Is(err, store.ErrAssignmentText), errors.Is(err, store.ErrAssignmentConflict):
+	case errors.Is(err, store.ErrBudgetExceeded), errors.Is(err, store.ErrAssignmentText), errors.Is(err, store.ErrAssignmentConflict):
 		return command.Result{}, command.Refuse(nil, err.Error())
 	case errors.Is(err, store.ErrNotFound):
 		return command.Result{}, command.Refuse(nil, "agent or artifact not found in this swarm; nothing saved, check the name and version")

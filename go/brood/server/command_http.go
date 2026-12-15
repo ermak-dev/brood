@@ -110,9 +110,18 @@ func (s *Server) agentRoster(ctx context.Context, swarmID, self string) (command
 		*agentWork
 	}
 	roster := struct {
+		Budget string  `json:"budget,omitempty"`
 		Self   string  `json:"self,omitempty"`
 		Agents []agent `json:"agents"`
 	}{Self: self, Agents: []agent{}}
+	sw, err := s.store.GetSwarm(ctx, swarmID)
+	if err != nil {
+		return command.Result{}, errors.New("swarm unavailable; check the swarm")
+	}
+	roster.Budget, err = s.store.ProjectBudgetStatus(ctx, sw.ProjectID)
+	if err != nil {
+		return command.Result{}, errors.New("project budget unavailable; retry the read")
+	}
 	works := s.provider.agentWorks(ctx, agents, true)
 	for _, a := range agents {
 		row := agent{Name: a.Name, Role: a.RoleName, State: a.Phase, Generation: a.Incarnation, NoSecrets: a.NoSecrets}

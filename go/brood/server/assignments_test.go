@@ -45,6 +45,16 @@ func TestAssignmentLifecycle(t *testing.T) {
 		return s.executeOperatorCommand(ctx, "owner", "swarm", "", inv)
 	}
 	assign := parse("assign", `{"to":"member","subject":"Review","body":"Check version 1"}`)
+	var limit int64
+	if err := s.store.SetProjectBudget(ctx, "project", &limit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := op(assign); err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatal("exhausted project accepted assignment", err)
+	}
+	if err := s.store.SetProjectBudget(ctx, "project", nil); err != nil {
+		t.Fatal(err)
+	}
 	result, err := op(assign)
 	if err != nil || !strings.Contains(string(result.Data), `"state":"assigned"`) || !strings.Contains(result.Text, "saved") {
 		t.Fatal(result, err)
