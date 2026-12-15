@@ -28,3 +28,18 @@ func TestAgentsActionReport(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+// FEATURE: bro operations показывает этапы и диагностику.
+// SPEC: этап остановки при удалении отличается от самого удаления.
+func TestOperationsTable(t *testing.T) {
+	var out strings.Builder
+	rows := operationsTable([]clientapi.AgentOperation{{At: "2026-01-01", Operation: "delete", Stage: "stop", Phase: "error", Error: "check pool"}})
+	if err := rows.write(&out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"2026-01-01", "delete", "stop", "error", "check pool"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatal(out.String())
+		}
+	}
+}

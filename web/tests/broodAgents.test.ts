@@ -89,3 +89,33 @@ test('a fresh conversation uses the scoped command rather than a container reset
     else Reflect.deleteProperty(globalThis, 'document');
   }
 });
+
+// FEATURE: журнал этапов в панели агента.
+// SPEC: запрос привязан к рою и имени, поддерживает отмену при смене агента.
+test('loads lifecycle events newest first for the selected agent', async () => {
+  const events = [{ operation: 'reset', stage: 'stop', phase: 'stopping' }];
+  const fetch = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(events));
+  const { signal } = new AbortController();
+  try {
+    expect(await agentsApi.operations('one two', 'a+b', signal)).toEqual(events);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/swarms/one%20two/agents/a%2Bb/operations',
+      expect.objectContaining({ method: 'GET', signal })
+    );
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+test('all panel languages distinguish the operation from its current stage', async () => {
+  for (const locale of ['ru', 'en', 'zh-CN', 'zh-TW', 'vi', 'ko']) {
+    const { brood } = await Bun.file(`src/i18n/locales/${locale}.json`).json();
+    const { operations, stages, history } = brood.agents;
+    expect(history).toBeTruthy();
+    for (const name of ['create', 'start', 'stop', 'delete', 'reset']) {
+      expect(operations[name]).toBeTruthy();
+      expect(stages[name === 'reset' ? 'done' : name]).toBeTruthy();
+    }
+    expect(operations.reset).not.toEqual(stages.stop);
+  }
+});

@@ -72,7 +72,7 @@ const completionScript = `_bro() {
     case "$command" in
 @SECOND@
       completion) words="bash zsh" ;;
-      rm|start|stop|restart|fresh|reset|attach|send|tail|slash) words="$(bro __complete agents 2>/dev/null)" ;;
+      rm|start|stop|restart|fresh|reset|operations|attach|send|tail|slash) words="$(bro __complete agents 2>/dev/null)" ;;
     esac
   else
     case "$command" in

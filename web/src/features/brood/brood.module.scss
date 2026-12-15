@@ -366,3 +366,15 @@
     color: var(--text-primary);
   }
 }
+
+.operationHistory {
+  display: grid;
+  gap: 12px;
+  max-height: 18rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding-inline-start: 2rem;
+  font-size: var(--fs-13);
+  line-height: var(--lh-13);
+}

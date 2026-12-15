@@ -17,6 +17,7 @@ const maxResourceBody int64 = 1 << 20
 func (s *Server) mountAgentAPI() {
 	s.mux.HandleFunc("GET /api/swarms/{id}/agents", s.handleSwarmAgents)
 	s.mux.HandleFunc("POST /api/swarms/{id}/agents", s.handleSwarmAgents)
+	s.mux.HandleFunc("GET /api/swarms/{id}/agents/{name}/operations", s.handleAgentOperations)
 	s.mux.HandleFunc("GET /api/swarms/{id}/agents/{name}", s.handleSwarmAgent)
 	s.mux.HandleFunc("POST /api/swarms/{id}/agents/{name}", s.handleSwarmAgent)
 	s.mux.HandleFunc("DELETE /api/swarms/{id}/agents/{name}", s.handleSwarmAgent)
@@ -148,6 +149,27 @@ func (s *Server) handleSwarmAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	r = r.WithContext(s.webCommandContext(r, user.ID))
 	s.handleAgentAction(w, r, user.ID, sw, a)
+}
+
+func (s *Server) handleAgentOperations(w http.ResponseWriter, r *http.Request) {
+	user, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	sw, ok := s.swarmFor(w, r, user)
+	if !ok {
+		return
+	}
+	events, err := s.store.AgentOperations(r.Context(), sw.ID, r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeDetail(w, http.StatusNotFound, "agent not found; check the swarm and agent name")
+		return
+	}
+	if err != nil {
+		apiError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, events)
 }
 
 // handleSwarmProfiles — GET /api/swarms/{id}/profiles: имена пулов, в которых

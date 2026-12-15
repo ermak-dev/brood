@@ -129,6 +129,8 @@ func (c *command) operatorCommand(ctx context.Context, args []string) error {
 		return c.join(ctx, rest)
 	case "swarm":
 		return c.swarm(ctx, rest)
+	case "operations":
+		return c.operations(ctx, rest)
 	case "agents":
 		return c.agents(ctx, rest)
 	case "add":

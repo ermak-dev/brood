@@ -15,6 +15,7 @@ import (
 
 	"modernc.org/sqlite"
 
+	"brood.dev/go/brood/app"
 	"brood.dev/go/brood/auth"
 	"brood.dev/go/brood/store"
 )
@@ -44,6 +45,19 @@ func init() {
 const agentsPerSwarm = 5
 
 func listFixture(t testing.TB, n int, count *atomic.Int64, viewer string) func(string) *httptest.ResponseRecorder {
+	t.Helper()
+	get := agentFixture(t, n, count, viewer)
+	return func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := get(path)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
+		}
+		return w
+	}
+}
+
+func agentFixture(t testing.TB, n int, count *atomic.Int64, viewer string) func(string) *httptest.ResponseRecorder {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -91,6 +105,8 @@ func listFixture(t testing.TB, n int, count *atomic.Int64, viewer string) func(s
 	must(err)
 	s := &Server{store: st, mux: http.NewServeMux()}
 	s.provider = &provider{server: s}
+	s.app = app.NewService(st)
+	s.mountAgentAPI()
 	s.mountLists()
 	handler := auth.NewService(st, auth.Config{}, time.Now).Middleware(s.mux)
 	return func(path string) *httptest.ResponseRecorder {
@@ -99,9 +115,6 @@ func listFixture(t testing.TB, n int, count *atomic.Int64, viewer string) func(s
 		req.AddCookie(&http.Cookie{Name: auth.CookieSession, Value: token})
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
-		}
 		return w
 	}
 }
@@ -168,6 +181,35 @@ func TestFlatListsRespectSwarmOwnership(t *testing.T) {
 	for i, a := range agents {
 		if a.Swarm != "swarm1" || a.Name != fmt.Sprintf("agent%d", i+5) || a.ProjectName != "project" || a.Pool != "pool" || a.Node != "node" || a.Role != "Агент" || a.Phase != "stopped" || a.BlockedActions["terminal"] != "terminal_not_running" || a.Work != nil {
 			t.Fatalf("unexpected agent: %+v", a)
+		}
+	}
+}
+
+// FEATURE: журнал доступен только владельцу и администратору.
+// SPEC: порядок от текущего этапа, без внутренних ключей и ответов провайдера.
+func TestAgentOperations(t *testing.T) {
+	const path = "/api/swarms/swarm0/agents/agent0/operations"
+	for _, viewer := range []string{"admin", "owner0", "owner1"} {
+		get := agentFixture(t, 10, nil, viewer)
+		w := get(path)
+		if viewer == "owner1" {
+			if w.Code != 404 {
+				t.Fatal(w.Code, w.Body)
+			}
+			continue
+		}
+		var events []map[string]any
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &events) != nil || len(events) != 2 {
+			t.Fatal(w.Code, w.Body)
+		}
+		if events[0]["stage"] != "done" || events[0]["phase"] != "stopped" || events[1]["stage"] != "create" {
+			t.Fatal(events)
+		}
+		if strings.Contains(w.Body.String(), "agent0") || strings.Contains(w.Body.String(), "upid") {
+			t.Fatal(w.Body)
+		}
+		if !strings.Contains(get("/api/agents").Body.String(), `"stage":"done"`) {
+			t.Fatal("missing current stage")
 		}
 	}
 }

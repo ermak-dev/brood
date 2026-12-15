@@ -22,7 +22,7 @@ var ErrNotFound = fmt.Errorf("record not found")
 // ошибки заворачиваются в неё, вызывающие проверяют errors.Is.
 var errIncompatibleSchema = errors.New("incompatible database schema")
 
-const schemaVersion = 121
+const schemaVersion = 122
 
 //go:embed schema.sql
 var currentSchema string

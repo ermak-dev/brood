@@ -2738,7 +2738,25 @@
         "offline": "容器在執行，但沒有活動的 Claude Code 工作階段。請開啟終端機或重新啟動工作階段。",
         "unknown": "代理未回報狀態，因此不能視為空閒。"
       },
+      "history": "操作歷程",
+      "unsent": "請求尚未送出",
+      "submitted": "工作已提交",
+      "operations": {
+        "create": "建立",
+        "start": "啟動",
+        "stop": "停止",
+        "delete": "刪除",
+        "reset": "重設"
+      },
+      "stages": {
+        "create": "複製中",
+        "start": "啟動中",
+        "stop": "停止中",
+        "delete": "刪除中",
+        "done": "已結束"
+      },
       "phases": {
+        "deleted": "已刪除",
         "provisioning": "啟動中",
         "resetting": "重設中",
         "running": "執行中",
